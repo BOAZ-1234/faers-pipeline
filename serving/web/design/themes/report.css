@@ -1,0 +1,76 @@
+/* 테마 A · 규제 보고서 (report)
+ * 느낌: FDA 안전성 서한·의학 저널. 종이색 바탕, 세리프 제목, 잉크색 글자, 각진 모서리.
+ * 신뢰·근거가 먼저 보여야 하는 자리(심사·전문가 대상 발표)에 맞다.
+ */
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@500;700&display=swap");
+
+:root {
+  /* 색 — 잉크와 종이. 강조는 짙은 청록 하나, 위험 신호는 산화 적색 */
+  --bg: #f6f4ee;
+  --surface: #fbfaf6;
+  --surface-2: #efece3;
+  --ink: #1c2126;
+  --ink-2: #4a525a;
+  --ink-3: #848a8f;
+  --rule: #d9d5ca;
+  --rule-strong: #1c2126;
+  --panel-border: #d9d5ca;
+
+  --accent: #1f5c6b;
+  --accent-ink: #1f5c6b;
+  --accent-wash: #dbe8e8;
+  --on-accent: #f6f4ee;
+
+  --signal: #9b2f2a;
+  --signal-ink: #8a2622;
+  --signal-wash: #f2dfda;
+  --watch-ink: #8a5a12;
+  --watch-wash: #f1e6cf;
+
+  --row-hover: #efece3;
+  --row-selected: #e6ede9;
+  --meter-track: #e7e3d8;
+
+  /* 글꼴 */
+  --font-ui: "IBM Plex Sans KR", "Apple SD Gothic Neo", sans-serif;
+  --font-display: "Noto Serif KR", "AppleMyungjo", serif;
+  --font-num: "IBM Plex Mono", ui-monospace, monospace;
+  --display-weight: 700;
+  --display-tracking: -0.01em;
+  --label-weight: 500;
+  --kicker-tracking: 0.12em;
+  --kicker-case: uppercase;
+  --label-tracking: 0.02em;
+  --font-kpi: var(--font-display);
+  --kpi-weight: 500;
+  --kpi-tracking: -0.02em;
+  --fs-hero: 132px;
+
+  /* 글자 크기 (1.25 비율) */
+  --fs-micro: 12px;
+  --fs-small: 14px;
+  --fs-body: 15px;
+  --fs-lead: 17px;
+  --fs-h3: 20px;
+  --fs-h2: 26px;
+  --fs-title: 34px;
+  --fs-stat: 30px;
+  --fs-kpi: 40px;
+
+  /* 간격 (4px 단위) */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
+  --sp-5: 24px; --sp-6: 32px; --sp-7: 48px; --sp-8: 72px;
+  --page-max: 1180px;
+  --gutter: 32px;
+
+  /* 모양 */
+  --radius: 2px;
+  --badge-radius: 2px;
+  --rule-w: 1px;
+  --rule-w-strong: 2px;
+  --row-pad: 10px;
+  --meter-h: 8px;
+  --span-h: 4px;
+  --span-opacity: .45;
+  --lane-label: 220px;
+}
