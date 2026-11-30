@@ -1,0 +1,77 @@
+/* 테마 C · 데이터 저널리즘 (editorial)
+ * 느낌: 신문 인터랙티브 기사. 흰 바탕, 굵고 큰 제목, 강조색 하나(주홍)를 아껴 쓴다.
+ * 처음 보는 청중에게 이야기를 들려주는 자리(최종 발표·포스터)에 맞다.
+ */
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap");
+
+:root {
+  /* 색 — 흑백 + 주홍 하나. 주홍은 "위험 신호"와 "우리가 먼저 잡음"에만 */
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f4f2ef;
+  --ink: #121212;
+  --ink-2: #4b4b4b;
+  --ink-3: #8c8c8c;
+  --rule: #e3e1dd;
+  --rule-strong: #121212;
+  --panel-border: #121212;
+
+  --accent: #e2491c;
+  --accent-ink: #c73a10;
+  --accent-wash: #fde4da;
+  --on-accent: #ffffff;
+
+  --signal: #e2491c;
+  --signal-ink: #b8340c;
+  --signal-wash: #fde4da;
+  --watch-ink: #7a5b00;
+  --watch-wash: #fbefc9;
+
+  --row-hover: #f7f6f4;
+  --row-selected: #fff3ee;
+  --meter-track: #efedea;
+
+  /* 글꼴 */
+  --font-ui: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", sans-serif;
+  --font-display: "Pretendard Variable", Pretendard, sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, monospace;
+  --display-weight: 800;
+  --display-tracking: -0.035em;
+  --label-weight: 600;
+  --kicker-tracking: 0.02em;
+  --kicker-case: none;
+  --label-tracking: 0;
+  --font-kpi: var(--font-display);
+  --kpi-weight: 800;
+  --kpi-tracking: -0.04em;
+  --fs-hero: 160px;
+
+  /* 글자 크기 — 제목은 크게, 대비를 세게 */
+  --fs-micro: 12px;
+  --fs-small: 14px;
+  --fs-body: 16px;
+  --fs-lead: 19px;
+  --fs-h3: 22px;
+  --fs-h2: 34px;
+  --fs-title: 48px;
+  --fs-stat: 38px;
+  --fs-kpi: 56px;
+
+  /* 간격 — 넉넉하게 */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 20px;
+  --sp-5: 28px; --sp-6: 40px; --sp-7: 64px; --sp-8: 96px;
+  --page-max: 1120px;
+  --gutter: 36px;
+
+  /* 모양 — 모서리 없음, 굵은 검정 선 */
+  --radius: 0px;
+  --badge-radius: 0px;
+  --rule-w: 1px;
+  --rule-w-strong: 3px;
+  --row-pad: 12px;
+  --meter-h: 10px;
+  --span-h: 6px;
+  --span-opacity: .3;
+  --lane-label: 230px;
+}
