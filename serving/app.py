@@ -20,7 +20,10 @@ from typing import Literal, Optional
 
 import duckdb
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
+
+UI_INDEX = Path(__file__).resolve().parent / "ui" / "index.html"
 
 # ---------------------------------------------------------------------------
 # 설정
@@ -37,6 +40,7 @@ ORDERABLE = {
     "ror": "ror",
     "prr": "prr",
     "a": "a",
+    "score_c2": "score_c2",  # scoring_v2 학습 순위점수 (게이트통과만 non-null)
 }
 MAX_LIMIT = 500
 
@@ -60,6 +64,13 @@ class Signal(BaseModel):
     prr: Optional[float]
     solo_case_count: Optional[int]
     combo_case_count: Optional[int]
+    # scoring_v2 (C2) — 게이트통과 쌍만 채워짐. 없는 소스(scoring_v0)에선 전부 None.
+    score_c2: Optional[float] = None
+    rank_c2: Optional[int] = None
+    strong_miss: Optional[int] = None
+    death_frac: Optional[float] = None
+    dechal_frac: Optional[float] = None
+    recency: Optional[float] = None
 
 
 class Stats(BaseModel):
@@ -122,6 +133,12 @@ def _rows_to_signals(cur) -> list[Signal]:
 # ---------------------------------------------------------------------------
 # 엔드포인트
 # ---------------------------------------------------------------------------
+@app.get("/", include_in_schema=False)
+def ui():
+    """검토 메일함 프론트(serving/ui/index.html)를 같은 오리진에서 서빙."""
+    return FileResponse(UI_INDEX)
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok" if _con is not None else "loading"}
@@ -139,7 +156,7 @@ def stats() -> Stats:
 @app.get("/signals/{ingredient}", response_model=list[Signal])
 def signals_by_ingredient(
     ingredient: str,
-    order: Literal["ic025", "ic", "ror", "prr", "a"] = "ic025",
+    order: Literal["ic025", "ic", "ror", "prr", "a", "score_c2"] = "ic025",
     min_a: int = Query(0, ge=0, description="최소 공동보고 건수(a)"),
     min_ic025: Optional[float] = Query(None, description="최소 ic025 (예: 0 = MHRA 게이트)"),
     limit: int = Query(50, ge=1, le=MAX_LIMIT),
@@ -167,7 +184,7 @@ def signals_by_ingredient(
 @app.get("/pt/{pt}/top", response_model=list[Signal])
 def top_ingredients_for_pt(
     pt: str,
-    order: Literal["ic025", "ic", "ror", "prr", "a"] = "ic025",
+    order: Literal["ic025", "ic", "ror", "prr", "a", "score_c2"] = "ic025",
     min_a: int = Query(0, ge=0),
     min_ic025: Optional[float] = Query(None),
     limit: int = Query(50, ge=1, le=MAX_LIMIT),
@@ -208,7 +225,7 @@ def pair(
 
 @app.get("/top", response_model=list[Signal])
 def top_signals(
-    order: Literal["ic025", "ic", "ror", "prr", "a"] = "ic025",
+    order: Literal["ic025", "ic", "ror", "prr", "a", "score_c2"] = "ic025",
     min_a: int = Query(3, ge=0, description="기본 3건 — 희소 노이즈 제거"),
     min_ic025: Optional[float] = Query(None),
     limit: int = Query(50, ge=1, le=MAX_LIMIT),
