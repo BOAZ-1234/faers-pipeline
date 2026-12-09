@@ -41,13 +41,13 @@
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--ink);font-family:var(--f-ui);font-size:13px;line-height:1.45;
+body{background:var(--bg);color:var(--ink);font-family:var(--f-ui);font-size:15px;line-height:1.5;
   -webkit-font-smoothing:antialiased}
 .num{font-variant-numeric:tabular-nums}
 button{font-family:inherit;cursor:pointer;color:inherit}
 svg{display:block}
 
-.app{display:grid;grid-template-columns:var(--sbw) 1fr;height:100vh;height:100dvh}
+.app{display:grid;grid-template-columns:1fr;height:100vh;height:100dvh}
 
 /* ---------- sidebar ---------- */
 .sidebar{background:var(--sidebar);border-right:1px solid var(--line);
@@ -71,15 +71,15 @@ svg{display:block}
 
 /* ---------- main ---------- */
 .main{min-width:0;display:flex;flex-direction:column;overflow:hidden}
-.topbar{height:44px;flex-shrink:0;border-bottom:1px solid var(--line);display:flex;align-items:center;
-  gap:8px;padding:0 14px;padding-right:max(14px,env(safe-area-inset-right,0px))}
-.crumb{display:flex;align-items:center;gap:7px;font-weight:500;font-size:13px;min-width:0}
+.topbar{height:52px;flex-shrink:0;border-bottom:1px solid var(--line);display:flex;align-items:center;
+  gap:8px;padding:0 22px;padding-right:max(22px,env(safe-area-inset-right,0px))}
+.crumb{display:flex;align-items:center;gap:7px;font-weight:500;font-size:15px;min-width:0}
 .crumb .sep{color:var(--ink-3)}
 .crumb .id{color:var(--ink-3);font-variant-numeric:tabular-nums}
 .crumb .mode{color:var(--ink-3);font-weight:450;font-size:11.5px;margin-left:6px}
 .tb-sp{flex:1}
-.tb-btn{display:flex;align-items:center;gap:6px;padding:4px 9px;border-radius:6px;border:1px solid transparent;
-  background:transparent;color:var(--ink-2);font-size:12.5px;font-weight:450}
+.tb-btn{display:flex;align-items:center;gap:6px;padding:5px 11px;border-radius:6px;border:1px solid transparent;
+  background:transparent;color:var(--ink-2);font-size:13.5px;font-weight:450}
 .tb-btn:hover{background:var(--hover)}
 .tb-btn svg{width:14px;height:14px;color:var(--ink-3)}
 .back{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;
@@ -92,10 +92,21 @@ svg{display:block}
 .grp-bar{display:flex;align-items:center;gap:8px;padding:7px 14px;background:var(--bg);
   position:sticky;top:0;z-index:1;font-size:12.5px;font-weight:500}
 .grp-bar .cnt{color:var(--ink-3);font-weight:450}
-.row{display:flex;align-items:center;gap:9px;padding:0 14px;height:36px;cursor:pointer;
-  border-bottom:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:11px;padding:0 22px;height:40px;cursor:pointer;
+  font-size:13px;border-bottom:1px solid var(--line)}
 .row:hover{background:var(--hover)}
-.row .pid{color:var(--ink-3);font-size:12.5px;font-variant-numeric:tabular-nums;width:58px;flex-shrink:0}
+.cr-head{display:contents}
+.cr-badge{font-size:10.5px;color:var(--accent,#8a93f0);background:var(--accent-weak,#24263a);padding:1px 7px;border-radius:9px;white-space:nowrap}
+.cr-kids .row.cr-sub{border-left:2px solid var(--accent-weak,#2a2d44)}
+.cr-kids .row.cr-sub .ttl{font-weight:400;opacity:.86}
+#pager{display:flex;align-items:center;justify-content:center;gap:4px;padding:9px 12px;border-top:1px solid var(--line);flex-wrap:wrap;flex-shrink:0}
+#pager button{min-width:28px;height:28px;padding:0 7px;border:1px solid var(--line);background:var(--bg);color:var(--ink-2);border-radius:6px;cursor:pointer;font-size:12px;font-variant-numeric:tabular-nums}
+#pager button:hover:not(:disabled){background:var(--hover)}
+#pager button.on{background:var(--accent,#5e6ad2);border-color:var(--accent,#5e6ad2);color:#fff}
+#pager button:disabled{opacity:.4;cursor:default}
+#pager .pg-gap{color:var(--ink-3);padding:0 2px}
+#pager .pg-info{color:var(--ink-3);font-size:11.5px;margin-left:8px}
+.row .pid{color:var(--ink-3);font-size:12px;font-variant-numeric:tabular-nums;width:62px;flex-shrink:0}
 .row .ttl{color:var(--ink);font-weight:450;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
 .row .meta{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .lead{color:var(--ink-3);font-size:12px;font-variant-numeric:tabular-nums}
@@ -106,9 +117,28 @@ svg{display:block}
 .ava-sm{width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;
   font-size:10px;font-weight:600;color:#fff}
 
-/* ---------- issue detail ---------- */
-.issue{flex:1;display:grid;grid-template-columns:1fr var(--railw);min-height:0;overflow:hidden}
-.i-main{overflow-y:auto;padding:28px 40px 40px;min-width:0}
+/* ---------- issue detail: 좌 보고서 / (드래그) / 우 그래프 — 기본 5:5 ---------- */
+.issue{flex:1;display:grid;grid-template-columns:var(--splitL,50%) 6px 1fr;min-height:0;overflow:hidden}
+.i-main{overflow-y:auto;padding:24px 34px 40px;min-width:0}
+/* 가운데 드래그 리사이저 */
+.resizer{cursor:col-resize;background:var(--line);position:relative}
+.resizer::before{content:"";position:absolute;top:0;bottom:0;left:-4px;right:-4px}
+.resizer:hover,.resizer.drag{background:var(--accent)}
+/* 속성(검토 메타): 라벨 위 / 값 아래 — 키·값 확실히 묶이게, 박스 없음 */
+.props-strip{margin:0 0 20px;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:16px 34px}
+.meta-item{display:flex;flex-direction:column;gap:5px;position:relative}
+.meta-item.clk{cursor:pointer}
+.meta-item .mk{font-size:10px;font-weight:600;letter-spacing:.4px;color:var(--ink-3);text-transform:uppercase}
+.meta-item .mv{font-size:13px;color:var(--ink);display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+/* 그래프 패널 */
+.graphpane{border-left:1px solid var(--line);display:flex;flex-direction:column;min-width:0;overflow:hidden;background:var(--sidebar)}
+.gp-head{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:12.5px;font-weight:600;flex-wrap:wrap}
+.gp-legend{display:flex;gap:9px;font-weight:400;font-size:10.5px;color:var(--ink-2);flex-wrap:wrap}
+.gp-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px;vertical-align:middle}
+#cy{flex:1;min-height:0;width:100%}
+.gp-foot{padding:7px 14px;border-top:1px solid var(--line);font-size:10.5px;color:var(--ink-3)}
+.gp-foot b{color:var(--ink-2)}
+.cy-msg{padding:22px;color:var(--ink-3);font-size:12px}
 .i-main h1{font-family:var(--f-disp);font-size:22px;font-weight:600;letter-spacing:-.3px;
   line-height:1.3;margin:0 0 18px;text-wrap:balance}
 .desc{font-size:13.5px;line-height:1.7;color:var(--ink);max-width:62ch}
@@ -131,6 +161,30 @@ svg{display:block}
 .composer .cb{display:flex;justify-content:flex-end;margin-top:8px}
 .composer .cb button{background:var(--accent);color:#fff;border:none;border-radius:6px;
   padding:5px 12px;font-size:12px;font-weight:500}
+
+/* 상세: 분기추이 그래프 + 케이스 라인리스팅 (플랫, Linear 토큰만) */
+.sig-trend{max-width:62ch}
+.sig-trend .th{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:4px}
+.sig-trend .th .d{font-size:12.5px;color:var(--ink-2)}
+.sig-trend .th .d b{color:var(--ink);font-weight:600}
+.sig-trend .th .lt{font-size:11.5px;color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sig-trend svg{width:100%;height:auto;display:block}
+.sig-trend .leg{display:flex;flex-wrap:wrap;gap:14px;margin-top:8px;font-size:11px;color:var(--ink-3)}
+.sig-trend .leg i{display:inline-block;width:10px;height:2px;vertical-align:middle;margin-right:5px;border-radius:2px}
+.ctbl{width:100%;max-width:62ch;border-collapse:collapse;font-size:12.5px}
+.ctbl th{text-align:left;font-weight:500;color:var(--ink-3);font-size:11px;padding:6px 9px;
+  border-bottom:1px solid var(--line);letter-spacing:.2px;white-space:nowrap}
+.ctbl td{padding:7px 9px;border-bottom:1px solid var(--line);color:var(--ink-2);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.ctbl tr:hover td{background:var(--hover)}
+.ctbl .cid{color:var(--ink-3);font-size:11.5px}
+.ctbl .ing{color:var(--ink);text-transform:capitalize}
+.ctbl .role{font-size:11px;color:var(--ink-3)}
+.ctbl .role.ps{color:var(--accent)}
+.cfoot{font-size:11px;color:var(--ink-3);margin-top:9px;line-height:1.65;max-width:62ch}
+.cfoot b{color:var(--ink-2)}
+.cfoot code{font-family:ui-monospace,monospace;font-size:10.5px;background:var(--hover);
+  padding:1px 4px;border-radius:4px;color:var(--ink-2)}
 
 /* properties rail */
 .rail{border-left:1px solid var(--line);padding:16px 16px;overflow-y:auto;
@@ -160,44 +214,50 @@ svg{display:block}
   .issue{grid-template-columns:1fr;overflow-y:auto}
   .i-main{overflow:visible;padding:20px 18px 30px}
   .rail{border-left:none;border-top:1px solid var(--line)}
+  .graphpane{border-left:none;border-top:1px solid var(--line);min-height:420px}
+  .resizer{display:none}
 }
 @media (prefers-reduced-motion:no-preference){.row,.nav-i,.tb-btn{transition:background .1s}}
 </style>
 </head>
 <body>
 <div class="app">
-  <nav class="sidebar">
-    <div class="ws"><span class="ava">F</span><span class="nm">FAERS</span>
-      <svg class="cv" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 6l3 3 3-3"/></svg></div>
-    <div class="side-sp"></div>
-    <div class="nav-i"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 4h12v8H2z"/><path d="M2 7h3l1 2h4l1-2h3"/></svg>Inbox</div>
-    <div class="nav-i"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="5.5" r="2.5"/><path d="M3 13c0-2.5 2.2-4 5-4s5 1.5 5 4"/></svg>My signals</div>
-    <div class="grp-h">Safety</div>
-    <div class="nav-i on"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"/></svg>Triage<span class="ct" id="navCt"></span></div>
-    <div class="nav-i"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.5 8l1.6 1.6L11 6"/></svg>Projects</div>
-    <div class="nav-i"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 4h11M2.5 8h11M2.5 12h7"/></svg>Views</div>
-  </nav>
-
   <main class="main">
     <section id="listView" style="display:flex;flex-direction:column;min-height:0;flex:1">
       <div class="topbar">
-        <div class="crumb">Triage<span class="mode" id="modeTag"></span></div>
+        <div class="crumb"><span id="crumbTxt">Drug Safety Signals</span></div>
         <div class="tb-sp"></div>
-        <button class="tb-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h12M4 8h8M6 12h4"/></svg>Filter</button>
-        <button class="tb-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2.5" width="12" height="4" rx="1"/><rect x="2" y="9.5" width="12" height="4" rx="1"/></svg>Display</button>
+      </div>
+      <div id="searchbar" style="display:flex;align-items:center;gap:10px;padding:12px 22px;border-bottom:1px solid var(--bd,#2a2a2f)">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.5"><circle cx="7" cy="7" r="5"/><path d="M11 11l3 3"/></svg>
+        <input id="q" placeholder="약물 검색 (예: 타이레놀)" autocomplete="off"
+          style="flex:1;background:transparent;border:none;outline:none;color:inherit;font-size:15px">
+        <span id="qInfo" style="font-size:12px;opacity:.65;white-space:nowrap"></span>
+        <button id="qClear" title="초기화" style="display:none;background:none;border:none;color:inherit;opacity:.6;cursor:pointer;font-size:15px">×</button>
       </div>
       <div class="scroll" id="list"></div>
+      <div id="pager"></div>
     </section>
 
     <section id="detailView" hidden style="flex-direction:column;min-height:0;flex:1">
       <div class="topbar">
         <button class="back" id="back" aria-label="뒤로"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 3L5 8l5 5"/></svg></button>
-        <div class="crumb">FAERS <span class="sep">›</span> <span class="id" id="dCrumbId"></span></div>
+        <div class="crumb">Drug Safety Signals<span class="sep">›</span> <span class="id" id="dCrumbId"></span></div>
       </div>
       <div class="issue">
         <div class="i-main">
           <h1 id="dTitle"></h1>
+          <div class="props-strip">
+            <div class="meta-item clk" id="pStatus"><span class="mk">Status</span><span class="mv" id="pStatusV"></span></div>
+            <div class="meta-item"><span class="mk" id="pPriL">Priority</span><span class="mv" id="pPriV"></span></div>
+            <div class="meta-item"><span class="mk">Assignee</span><span class="mv" id="pAsgV"></span></div>
+            <div class="meta-item"><span class="mk">Labels</span><span class="mv" id="pLabV"></span></div>
+          </div>
           <div class="desc" id="dDesc"></div>
+          <div class="sec-t">분기별 보고 추이 · PIT</div>
+          <div class="sig-trend" id="dTrend"></div>
+          <div class="sec-t">신고 사례 (개별)</div>
+          <div id="dCases"></div>
           <div class="sec-t">Activity</div>
           <div id="dActivity"></div>
           <div class="composer">
@@ -205,30 +265,33 @@ svg{display:block}
             <div class="cb"><button id="dCommentBtn">Comment</button></div>
           </div>
         </div>
-        <aside class="rail">
-          <div class="rt">Properties</div>
-          <div class="prop clk" id="pStatus"><span class="pl"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"/></svg>Status</span><span class="pv" id="pStatusV"></span></div>
-          <div class="prop"><span class="pl" id="pPriL">Priority</span><span class="pv" id="pPriV"></span></div>
-          <div class="prop"><span class="pl"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="5.5" r="2.5"/><path d="M3.5 12.5c0-2.2 2-3.5 4.5-3.5s4.5 1.3 4.5 3.5"/></svg>Assignee</span><span class="pv" id="pAsgV"></span></div>
-          <div class="prop" style="align-items:flex-start"><span class="pl" style="margin-top:2px"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2l5 2v4l-5 6-5-6V4z"/></svg>Labels</span><span class="pv" id="pLabV" style="flex-wrap:wrap"></span></div>
-          <div class="rail-div"></div>
-          <div class="prop"><span class="pl">IC025</span><span class="pv num" id="pIc"></span></div>
-          <div class="prop"><span class="pl">Co-reports</span><span class="pv num" id="pA"></span></div>
-          <div class="prop"><span class="pl">Death frac.</span><span class="pv num" id="pDeath"></span></div>
-          <div class="prop"><span class="pl">Lead time</span><span class="pv num" id="pLead"></span></div>
-          <div class="prop"><span class="pl">FDA label</span><span class="pv" id="pLabel"></span></div>
-        </aside>
+        <div class="resizer" id="splitResizer" title="드래그로 좌/우 비율 조절"></div>
+        <section class="graphpane">
+          <div class="gp-head">
+            <span>Knowledge Graph</span>
+            <span class="gp-legend">
+              <span><i style="background:#e07b39"></i>약물</span>
+              <span><i style="background:#d94f9e"></i>이상반응</span>
+              <span><i style="background:#2f80ed"></i>표적</span>
+              <span><i style="background:#7c5cde"></i>경로</span>
+              <span><i style="background:#9ca0a8"></i>논문</span>
+              <span><i style="background:#3fae79"></i>지지</span>
+              <span><i style="background:#d9534f"></i>상반</span>
+            </span>
+          </div>
+          <div id="cy"></div>
+          <div class="gp-foot">노드 클릭 → 연결 신호로 이동 · <b>예시(목업) 데이터</b> — 실제론 그래프 질의 결과</div>
+        </section>
       </div>
     </section>
   </main>
 </div>
 
+<script src="https://unpkg.com/cytoscape@3.30.2/dist/cytoscape.min.js"></script>
 <script>
 /* ===========================================================================
-   데이터: 같은 오리진의 FastAPI(/top·/pair)에서 실시간 fetch.
-   - 성공 → 실데이터(rank/IC025/a/ROR/PRR). 소스에 없는 필드(death·leadtime·label·
-     문헌·Activity)는 날조 없이 '미연결(W2~)' 로 표기.
-   - 실패(API 미기동) → 하단 MOCKSIG 로 폴백해 화면은 항상 뜸.
+   데이터: 같은 오리진의 FastAPI(/top·/pair 등)에서 실시간 fetch. (버블 UI만 제거)
+   - 성공 → 실데이터. 실패(API 미기동) → 하단 MOCKSIG 폴백해 화면은 항상 뜸.
 =========================================================================== */
 const API = "";          // 같은 오리진
 const $ = s => document.querySelector(s);
@@ -264,25 +327,74 @@ const pad=n=>String(n).padStart(3,'0');
 const fmt=(v,d=2)=>(v===null||v===undefined||v==='')?'—':Number(v).toFixed(d);
 function priOf(ic){ic=Number(ic); if(!isFinite(ic))return'none'; if(ic>=3)return'urgent'; if(ic>=2)return'high'; if(ic>=1)return'med'; if(ic>=0)return'low'; return'none';}
 
+let RXKOR={};  // 리액션 PT 영문(소문자)→한글
+function ptLabel(pt){ const kr=RXKOR[(pt||'').toLowerCase()]; return kr?pt+' ('+kr+')':pt; }
 function rowToSig(r,i){
   return {
     id:'SIG-'+pad(i+1), pri:priOf(r.ic025), st:'unrev',
-    title:r.ingredient+' · '+r.pt, asg:null,
-    lead:(r.ic025==null?'—':'IC '+fmt(r.ic025)), labels:[],
-    ic025:fmt(r.ic025), a:(r.a==null?'—':String(r.a)),
+    title:r.ingredient+' · '+ptLabel(r.pt), asg:null,
+    lead:(r.score_c2==null?'—':'SPS '+fmt(r.score_c2,3)), labels:[],
+    ic025:fmt(r.ic025), a:(r.a==null?'—':String(r.a)), sps:fmt(r.score_c2,3),
     death:(r.death_frac==null?'—':Math.round(r.death_frac*100)+'%'),
     leadF:'—', label:'미연결', labelNew:false,
     raw:r, loaded:false, desc:null, act:null
   };
 }
+let VIEW='top', NONAE=false;
+const VIEWS={
+  top:  {label:'전체 상위',    q:'order=score_c2&min_a=3&limit=500'},
+  gate: {label:'MHRA 게이트',  q:'order=ic025&min_a=3&min_ic025=0&limit=500'},
+  freq: {label:'최다 공동보고', q:'order=a&min_a=3&limit=500'},
+};
+let PAGE=0; const PAGESIZE=50;
 async function loadReal(){
-  const res=await fetch(API+'/top?order=ic025&min_a=3&limit=40');
+  const base=VIEWS[VIEW]||VIEWS.top;
+  const res=await fetch(API+'/top?'+base.q+(NONAE?'&include_non_ae=true':''));
   if(!res.ok) throw new Error('/top '+res.status);
   SIG=(await res.json()).map(rowToSig);
-  MODE='api';
+  MODE='api'; PAGE=0;
+}
+async function selectView(v){
+  if(!VIEWS[v]) return;
+  VIEW=v;
+  document.querySelectorAll('.nav-i[data-view]').forEach(n=>n.classList.toggle('on',n.dataset.view===v));
+  $('#crumbTxt').textContent=VIEWS[v].label;
+  const q=$('#q'); if(q.value){ q.value=''; $('#qClear').style.display='none'; $('#qInfo').textContent=''; }
+  try{ await loadReal(); }catch(e){ SIG=MOCKSIG; MODE='mock'; }
+  renderList();
+}
+async function refresh(){
+  const q=$('#q');
+  if(q.value.trim()){ doSearch(q.value); }
+  else { try{ await loadReal(); }catch(e){ SIG=MOCKSIG; MODE='mock'; } renderList(); }
+}
+/* ---- 약물 검색: 약명→성분 해소 후 그 성분 신호만 리스트에 ---------------- */
+async function doSearch(q){
+  const info=$('#qInfo'), clr=$('#qClear');
+  q=(q||'').trim(); PAGE=0;
+  if(!q){ clr.style.display='none'; info.textContent=''; try{await loadReal();}catch(e){SIG=MOCKSIG;MODE='mock';} renderList(); return; }
+  clr.style.display='';
+  info.textContent='검색 중…';
+  try{
+    const rr=await fetch(API+'/resolve?q='+encodeURIComponent(q));
+    if(!rr.ok) throw new Error('/resolve '+rr.status);
+    const r=await rr.json();
+    if(!r.ingredients.length){ SIG=[]; info.textContent='해당 약물 매칭 없음'; renderList(); return; }
+    const ing=r.ingredients[0];
+    const via=(r.brand_hits&&r.brand_hits.length&&r.brand_hits[0].toLowerCase()!==ing.toLowerCase())
+      ? r.brand_hits[0]+' → '+ing : ing;
+    const extra=r.ingredients.length>1 ? ' (+'+(r.ingredients.length-1)+' 성분)' : '';
+    const LIM=500;
+    const sr=await fetch(API+'/signals/'+encodeURIComponent(ing)+'?order=ic025&min_a=3&limit='+LIM+(NONAE?'&include_non_ae=true':''));
+    SIG=sr.ok ? (await sr.json()).map(rowToSig) : [];
+    MODE='api';
+    const shown = SIG.length>=LIM ? ('상위 '+LIM+'+ 표시') : (SIG.length+'건');
+    info.textContent=via+' · '+shown+extra;
+    renderList();
+  }catch(e){ info.textContent='검색 실패 (API 미기동?)'; }
 }
 function fillDetailReal(s,p){
-  s.ic025=fmt(p.ic025); s.a=(p.a==null?'—':String(p.a));
+  s.ic025=fmt(p.ic025); s.a=(p.a==null?'—':String(p.a)); s.sps=fmt(p.score_c2,3);
   s.death=(p.death_frac==null?'—':Math.round(p.death_frac*100)+'%');
   s.desc=[
     ['p',s.raw.ingredient+' × <span class="hl">'+s.raw.pt+'</span> 신호. IC025 '+fmt(p.ic025)
@@ -293,7 +405,7 @@ function fillDetailReal(s,p){
        +'verify_citations 코드 검증은 W4.']
   ];
   s.act=[
-    ['bot','Agent','ran <code>search_signals</code> — '+s.id+' (IC025 순위)','now'],
+    ['bot','Agent','ran <code>search_signals</code> — '+s.id+' (신호 우선순위 SPS 순)','now'],
     ['bot','Agent','ran <code>signal_detail</code> — IC025 '+fmt(p.ic025)+' · a='+(p.a==null?'—':p.a),'now'],
     ['bot','Agent','<code>check_fda_label</code> · <code>search_pubmed</code> — 미연결 (W2~)','now']
   ];
@@ -301,32 +413,96 @@ function fillDetailReal(s,p){
 }
 
 let $list;
+let CR={};
+function clOf(s){ // 공동보고 클러스터 조회 (표시 레이어). null=단독.
+  const rm=CR&&CR.row_map; if(!rm||!s.raw) return null;
+  const k=(s.raw.ingredient||'')+'||'+((s.raw.pt||'').toLowerCase());
+  return rm[k]||null;
+}
+function rowHtml(s,nested){
+  const labs=s.labels.map(l=>'<span class="lab"><span class="dot" style="background:'+l.c+'"></span>'+l.n+'</span>').join('');
+  const asg=s.asg?ava(s.asg,PEOPLE[s.asg]||'#888'):'';
+  return '<div class="row'+(nested?' cr-sub':'')+'" data-id="'+s.id+'" tabindex="0" role="button"'
+    +(nested?' style="padding-left:40px"':'')+'>'
+    +PRI[s.pri]+statusIco(s.st,15)
+    +'<span class="pid">'+s.id+'</span>'
+    +'<span class="ttl">'+s.title+'</span>'
+    +'<span class="meta"><span class="labels">'+labs+'</span><span class="lead">'+s.lead+'</span>'+asg+'</span>'
+    +'</div>';
+}
 function renderList(){
+  const total=SIG.length, maxPage=Math.max(0,Math.ceil(total/PAGESIZE)-1);
+  if(PAGE>maxPage)PAGE=maxPage; if(PAGE<0)PAGE=0;
+  const pageSig=SIG.slice(PAGE*PAGESIZE, PAGE*PAGESIZE+PAGESIZE);
   const by={};STORDER.forEach(s=>by[s]=[]);
-  SIG.forEach(s=>by[s.st].push(s));
-  $('#navCt').textContent=by.unrev.length;
-  $('#modeTag').textContent = MODE==='api' ? '· live API' : '· mock (API 미기동)';
+  pageSig.forEach(s=>by[s.st].push(s));
+  { const _nc=$('#navCt'); if(_nc) _nc.textContent=SIG.filter(s=>s.st==='unrev').length; }
   let html='';
   STORDER.forEach(st=>{
     if(!by[st].length)return;
     html+='<div class="grp-bar">'+statusIco(st,14)+'<span>'+STLABEL[st]+'</span><span class="cnt">'+by[st].length+'</span></div>';
+    // 공동보고 클러스터: 이 상태그룹 내 같은 cluster_id 2건+ 를 대표1행으로 접음
+    const members={};
+    by[st].forEach(s=>{ const c=clOf(s); if(c){ (members[c.cluster_id]=members[c.cluster_id]||[]).push(s); } });
+    const done={};
     by[st].forEach(s=>{
-      const labs=s.labels.map(l=>'<span class="lab"><span class="dot" style="background:'+l.c+'"></span>'+l.n+'</span>').join('');
-      const asg=s.asg?ava(s.asg,PEOPLE[s.asg]||'#888'):'';
-      html+='<div class="row" data-id="'+s.id+'" tabindex="0" role="button">'
-        +PRI[s.pri]+statusIco(s.st,15)
-        +'<span class="pid">'+s.id+'</span>'
-        +'<span class="ttl">'+s.title+'</span>'
-        +'<span class="meta"><span class="labels">'+labs+'</span><span class="lead">'+s.lead+'</span>'+asg+'</span>'
-        +'</div>';
+      const c=clOf(s), grp=c&&members[c.cluster_id];
+      if(c && grp && grp.length>=2){
+        if(done[c.cluster_id]) return;        // 이미 대표로 렌더됨 → 멤버는 접힘 안에
+        done[c.cluster_id]=true;
+        const head=grp[0], rest=grp.slice(1);
+        const badge='<span class="cr-badge" title="같은 신고에서 함께 보고된 성분 — 공동 보고 패턴(복합제·병용·소송 등). 상호작용/우열 의미 아님.">⛓ 병용 '+grp.length+'성분</span>';
+        html+='<div class="cr-head">'
+          + rowHtml(head,false).replace('<span class="meta">','<span class="meta">'+badge)
+          + '</div>';
+        html+='<div class="cr-kids" data-cl="'+c.cluster_id+'" style="display:none">'
+          + rest.map(m=>rowHtml(m,true)).join('')
+          + '</div>';
+        // 대표행에 펼침 토글 버튼 (meta 앞에 chevron)
+      } else {
+        html+=rowHtml(s,false);
+      }
     });
   });
   $list.innerHTML=html;
+  // 공동보고 대표행: chevron 토글 추가
+  $list.querySelectorAll('.cr-head').forEach(hd=>{
+    const kids=hd.nextElementSibling;
+    const ttl=hd.querySelector('.ttl');
+    if(ttl && kids && kids.classList.contains('cr-kids')){
+      const tog=document.createElement('span'); tog.className='cr-tog'; tog.textContent='▸';
+      tog.title='공동보고 성분 펼치기'; tog.style.cssText='cursor:pointer;opacity:.55;margin-left:7px;font-size:11px;user-select:none';
+      tog.addEventListener('click',e=>{ e.stopPropagation(); const open=kids.style.display==='none'; kids.style.display=open?'':'none'; tog.textContent=open?'▾':'▸'; });
+      ttl.appendChild(tog);
+    }
+  });
   $list.querySelectorAll('.row').forEach(r=>{
     const id=r.dataset.id;
     r.addEventListener('click',()=>openIssue(id));
     r.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openIssue(id);}});
   });
+  renderPager(total, maxPage);
+}
+function gotoPage(p){ PAGE=p; renderList(); const l=$('#list'); if(l)l.scrollTop=0; }
+function renderPager(total, maxPage){
+  const pg=$('#pager'); if(!pg) return;
+  if(total<=PAGESIZE){ pg.innerHTML=''; return; }
+  const cur=PAGE, last=maxPage, pages=[];
+  const add=p=>pages.push(p);
+  add(0);
+  let lo=Math.max(1,cur-2), hi=Math.min(last-1,cur+2);
+  if(lo>1) pages.push('…');
+  for(let p=lo;p<=hi;p++) add(p);
+  if(hi<last-1) pages.push('…');
+  if(last>0) add(last);
+  let h='<button '+(cur<=0?'disabled':'')+' data-p="'+(cur-1)+'">‹</button>';
+  pages.forEach(p=>{ h+= p==='…' ? '<span class="pg-gap">…</span>'
+    : '<button class="'+(p===cur?'on':'')+'" data-p="'+p+'">'+(p+1)+'</button>'; });
+  h+='<button '+(cur>=last?'disabled':'')+' data-p="'+(cur+1)+'">›</button>';
+  const from=cur*PAGESIZE+1, to=Math.min(total,(cur+1)*PAGESIZE);
+  h+='<span class="pg-info">'+from+'–'+to+' / '+total+'</span>';
+  pg.innerHTML=h;
+  pg.querySelectorAll('button[data-p]').forEach(b=>b.addEventListener('click',()=>{ const p=+b.dataset.p; if(p>=0&&p<=last&&p!==cur) gotoPage(p); }));
 }
 
 async function openIssue(id){
@@ -350,8 +526,85 @@ async function openIssue(id){
     if(b[0]==='ul')return '<ul>'+b[1].map(li=>'<li>'+li+'</li>').join('')+'</ul>';
     if(b[0]==='fine')return '<p class="fine">'+b[1]+'</p>';return'';
   }).join('');
+  renderTrend(s);renderCases(s);
   renderActivity(s);renderProps(s);
+  renderGraph(s);
   $('#detailView').querySelector('.i-main').scrollTop=0;
+}
+
+/* ===== Knowledge Graph 패널 — 신호별 ego-graph ============================
+   목업: 백엔드 없이 예시 데이터로 모양만. 실제론 그래프 질의(/graph?signal=…)로 교체.
+   기전(표적·경로)·기전형제 약물·문헌 Claim(지지/상반)을 신호 주변에 배치. */
+const MECH={
+ 'SIG-128':{tgt:[['PTGIR','PTGIR']],pw:'Prostanoid signaling',sib:['Treprostinil','Iloprost'],
+   papers:[['31876543','supports'],['29761234','mentions']]},
+ 'SIG-131':{tgt:[['SLC5A2','SGLT2']],pw:'Renal glucose reabsorption',sib:['Dapagliflozin','Canagliflozin'],
+   papers:[['28123456','supports']]},
+ 'SIG-140':{tgt:[['SLC5A2','SGLT2']],pw:'Renal glucose reabsorption',sib:['Empagliflozin','Canagliflozin'],
+   papers:[['30987654','supports']]},
+ 'SIG-092':{tgt:[['CYSLTR1','CYSLTR1']],pw:'Leukotriene receptor signaling',sib:['Zafirlukast'],
+   papers:[['31555222','supports'],['32011888','refutes']]},
+ 'SIG-155':{tgt:[['GLP1R','GLP1R']],pw:'Incretin signaling',sib:['Liraglutide','Dulaglutide'],
+   papers:[['29333111','mentions']]},
+};
+function sigGraph(s){
+  const parts=(s.title||'').split('·').map(x=>x.trim());
+  const drug=parts[0]||'Drug', rx=(parts[1]||'Reaction').replace(/\s*\(.*\)$/,'');
+  const m=MECH[s.id]; const els=[]; const id=(t,v)=>t+':'+v;
+  els.push({data:{id:id('drug',drug),label:drug,ntype:'drug'}});
+  els.push({data:{id:id('rx',rx),label:rx,ntype:'reaction'}});
+  els.push({data:{id:'e_fa',source:id('drug',drug),target:id('rx',rx),etype:'FAERS',label:'IC025 '+(s.ic025||'')}});
+  if(m){
+    m.tgt.forEach(t=>{ els.push({data:{id:id('tgt',t[0]),label:t[1],ntype:'target'}});
+      els.push({data:{source:id('drug',drug),target:id('tgt',t[0]),etype:'TARGETS'}}); });
+    if(m.pw){ els.push({data:{id:id('pw',m.pw),label:m.pw,ntype:'pathway'}});
+      m.tgt.forEach(t=>els.push({data:{source:id('tgt',t[0]),target:id('pw',m.pw),etype:'IN'}})); }
+    (m.sib||[]).forEach(sb=>{ els.push({data:{id:id('drug',sb),label:sb,ntype:'drug'}});
+      m.tgt.forEach(t=>els.push({data:{source:id('drug',sb),target:id('tgt',t[0]),etype:'TARGETS'}})); });
+    (m.papers||[]).forEach((p,i)=>{ const pid=id('paper',p[0]), cid='claim:'+s.id+':'+i;
+      els.push({data:{id:pid,label:'PMID '+p[0],ntype:'paper'}});
+      els.push({data:{id:cid,label:p[1],ntype:'claim',polarity:p[1]}});
+      els.push({data:{source:pid,target:cid,etype:'REPORTS'}});
+      els.push({data:{source:cid,target:id('drug',drug),etype:'SUBJ'}});
+      els.push({data:{source:cid,target:id('rx',rx),etype:'OBJ'}}); });
+  }
+  return els;
+}
+let CY=null;
+function renderGraph(s){
+  const host=$('#cy'); if(!host) return;
+  if(typeof cytoscape==='undefined'){ host.innerHTML='<div class="cy-msg">그래프 라이브러리 로드 실패(오프라인?). 인터넷 연결 후 새로고침.</div>'; return; }
+  if(CY){ try{CY.destroy();}catch(e){} CY=null; }
+  const dark=matchMedia('(prefers-color-scheme:dark)').matches && document.documentElement.getAttribute('data-theme')!=='light';
+  CY=cytoscape({container:host, elements:sigGraph(s),
+    style:[
+      {selector:'node',style:{'label':'data(label)','font-size':'9px','color':dark?'#f3f4f5':'#282a30','text-wrap':'wrap','text-max-width':'78px','text-valign':'bottom','text-margin-y':'2px','width':'22px','height':'22px','border-width':0}},
+      {selector:'node[ntype="drug"]',style:{'background-color':'#e07b39','width':'34px','height':'34px','font-size':'10px','font-weight':'600'}},
+      {selector:'node[ntype="reaction"]',style:{'background-color':'#d94f9e','width':'30px','height':'30px'}},
+      {selector:'node[ntype="target"]',style:{'background-color':'#2f80ed'}},
+      {selector:'node[ntype="pathway"]',style:{'background-color':'#7c5cde','shape':'round-rectangle'}},
+      {selector:'node[ntype="paper"]',style:{'background-color':'#9ca0a8','width':'16px','height':'16px','font-size':'8px'}},
+      {selector:'node[ntype="claim"]',style:{'shape':'diamond','width':'18px','height':'18px','background-color':'#d9a417'}},
+      {selector:'node[polarity="supports"]',style:{'background-color':'#3fae79'}},
+      {selector:'node[polarity="refutes"]',style:{'background-color':'#d9534f'}},
+      {selector:'edge',style:{'width':1.2,'line-color':dark?'#3a3d44':'#c7cad0','curve-style':'bezier','target-arrow-shape':'triangle','target-arrow-color':dark?'#3a3d44':'#c7cad0','arrow-scale':0.7}},
+      {selector:'edge[etype="FAERS"]',style:{'width':2.4,'line-color':'#e07b39','target-arrow-color':'#e07b39','label':'data(label)','font-size':'8px','color':dark?'#9ca0a7':'#6b6f76','text-background-color':dark?'#0b0c0e':'#fbfbfa','text-background-opacity':1,'text-background-padding':'2px'}},
+    ],
+    layout:{name:'cose',animate:false,padding:24,nodeRepulsion:9000,idealEdgeLength:70},
+    minZoom:0.3,maxZoom:2.5,wheelSensitivity:0.25
+  });
+  // 노드 클릭 → 연결된 다른 약물/이상반응 신호로 이동
+  CY.on('tap','node',evt=>{
+    const d=evt.target.data();
+    if(d.ntype!=='drug' && d.ntype!=='reaction') return;
+    const name=(d.label||'').toLowerCase();
+    const hit=SIG.find(x=>{
+      const p=(x.title||'').toLowerCase().split('·').map(z=>z.trim());
+      return x.id!==curId && (p[0]===name || (p[1]||'').replace(/\s*\(.*\)$/,'')===name);
+    });
+    if(hit) openIssue(hit.id);
+    else { evt.target.flashClass && evt.target.flashClass('x',300); }
+  });
 }
 function renderActivity(s){
   $('#dActivity').innerHTML=(s.act||[]).map(a=>{
@@ -365,11 +618,60 @@ function renderProps(s){
   $('#pPriV').innerHTML=PRI[s.pri]+'<span>'+PRLABEL[s.pri]+'</span>';
   $('#pAsgV').innerHTML=s.asg?(ava(s.asg,PEOPLE[s.asg]||'#888')+'<span>'+s.asg+'</span>'):'<span style="color:var(--ink-3)">—</span>';
   $('#pLabV').innerHTML=s.labels.length?s.labels.map(l=>'<span class="lab"><span class="dot" style="background:'+l.c+'"></span>'+l.n+'</span>').join(''):'<span style="color:var(--ink-3)">—</span>';
-  $('#pIc').textContent=s.ic025;
-  $('#pA').textContent=s.a;
-  $('#pDeath').innerHTML=parseInt(s.death)>=10?'<span style="color:var(--red)">'+s.death+'</span>':s.death;
-  $('#pLead').textContent=s.leadF;
-  $('#pLabel').innerHTML=s.labelNew?'<span style="color:var(--accent)">'+s.label+'</span>':s.label;
+}
+
+/* ---- 상세: 분기추이 그래프 + 케이스 라인리스팅 (프론트 데모·더미) -------
+   실제론 ③ signal_timeline(panel_all) · ⑦ case_list(bronze) 엔드포인트가 채움.
+   지금은 팀원 설명용으로 UI 모양만, 신호별 고정 시드 더미로 그린다. */
+function _seed(str){let h=2166136261;for(let i=0;i<(str||'').length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
+function _rng(seed){let a=seed||1;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const QS=(()=>{const n=18,out=[];let y=2026,q=4;for(let i=0;i<n;i++){out.unshift(y+'Q'+q);q--;if(q<1){q=4;y--;}}return out;})();
+function _aNum(s){const v=parseInt(String(s.a||'').replace(/[^0-9]/g,''));return isFinite(v)&&v>0?v:120;}
+function renderTrend(s){
+  const el=$('#dTrend');if(!el)return;
+  const rnd=_rng(_seed(s.id+'|'+(s.title||'')));const n=QS.length;
+  const w=[];let base=0.3+rnd()*0.4;
+  for(let i=0;i<n;i++){base+=(rnd()-0.35)*0.25;if(base<0.05)base=0.05;w.push(base*(0.5+i/n));}
+  const sumw=w.reduce((x,y)=>x+y,0);let aNum=_aNum(s);if(aNum<n)aNum=n*3;
+  const cnt=w.map(x=>Math.max(1,Math.round(x/sumw*aNum)));const maxv=Math.max(...cnt);
+  const firstIdx=Math.max(1,Math.floor(n*(0.18+rnd()*0.18)));
+  const hasAction=rnd()>0.45,actIdx=hasAction?Math.min(n-1,firstIdx+2+Math.floor(rnd()*5)):-1;
+  const lead=hasAction?actIdx-firstIdx:null;
+  const W=560,H=132,pl=8,pr=8,ptop=16,pb=24,pw=W-pl-pr,ph=H-ptop-pb,y0=ptop,yb=ptop+ph;
+  const X=i=>pl+(n<=1?0:i*(pw/(n-1))),Y=v=>y0+(1-v/maxv)*ph;
+  let line='M'+X(0).toFixed(1)+','+Y(cnt[0]).toFixed(1);
+  for(let i=1;i<n;i++)line+=' L'+X(i).toFixed(1)+','+Y(cnt[i]).toFixed(1);
+  const area=line+' L'+X(n-1).toFixed(1)+','+yb+' L'+X(0).toFixed(1)+','+yb+' Z';
+  const dots=cnt.map((v,i)=>'<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(v).toFixed(1)+'" r="1.7" fill="var(--accent)"/>').join('');
+  const vline=(i,color,label)=>i<0?'':'<line x1="'+X(i).toFixed(1)+'" y1="'+y0+'" x2="'+X(i).toFixed(1)+'" y2="'+yb+'" stroke="'+color+'" stroke-width="1" stroke-dasharray="3 3"/><text x="'+X(i).toFixed(1)+'" y="'+(y0-5)+'" fill="'+color+'" font-size="9" text-anchor="middle">'+label+'</text>';
+  let xl='';for(let i=0;i<n;i+=4)xl+='<text x="'+X(i).toFixed(1)+'" y="'+(yb+13)+'" fill="var(--ink-3)" font-size="9" text-anchor="middle">'+QS[i]+'</text>';
+  const dir=cnt[n-1]>=cnt[Math.max(0,n-4)]?'증가':'감소';
+  el.innerHTML='<div class="th"><div class="d">최근 추세 <b>'+dir+'</b> · 분기 신고 '+cnt[n-1]+'건(최근)</div>'
+    +(lead!=null?'<div class="lt">FDA 조치보다 '+lead+'분기 선행</div>':'<div class="lt" style="color:var(--ink-3)">FDA 조치 기록 없음</div>')+'</div>'
+    +'<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="분기별 보고 추이">'
+    +'<line x1="'+pl+'" y1="'+yb+'" x2="'+(W-pr)+'" y2="'+yb+'" stroke="var(--line)" stroke-width="1"/>'
+    +'<path d="'+area+'" fill="var(--accent-weak)"/>'
+    +'<path d="'+line+'" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/>'
+    +dots+vline(firstIdx,'var(--accent)','게이트 통과')+vline(actIdx,'var(--orange)','FDA 조치')+xl+'</svg>'
+    +'<div class="leg"><span><i style="background:var(--accent)"></i>분기 신고건수</span>'
+    +'<span><i style="background:var(--accent);opacity:.45"></i>게이트 최초통과</span>'
+    +(lead!=null?'<span><i style="background:var(--orange)"></i>FDA 조치 시점</span>':'')+'</div>';
+}
+const _CC=['US','JP','DE','GB','FR','CA','IT','ES','BR','KR','AU','NL'];
+const _CON=['—','—','—','Aspirin','Metformin','Omeprazole','Warfarin','Atorvastatin','Levothyroxine','Ibuprofen'];
+function renderCases(s){
+  const el=$('#dCases');if(!el)return;
+  const rnd=_rng(_seed('c|'+s.id+'|'+(s.title||'')));const aNum=_aNum(s);
+  const show=Math.min(10,Math.max(3,aNum));
+  const qr=QS.slice(Math.floor(QS.length/3));let rows='';
+  for(let i=0;i<show;i++){
+    const cid=String(10000000+Math.floor(rnd()*89999999));
+    const q=qr[Math.floor(rnd()*qr.length)],age=18+Math.floor(rnd()*68),sex=rnd()>0.5?'F':'M';
+    const ctry=_CC[Math.floor(rnd()*_CC.length)],ps=rnd()>0.35,role=ps?'PS':'SS',con=_CON[Math.floor(rnd()*_CON.length)];
+    rows+='<tr><td class="cid">'+cid+'</td><td>'+q+'</td><td>'+age+'</td><td>'+sex+'</td><td>'+ctry+'</td><td class="role'+(ps?' ps':'')+'">'+role+'</td><td class="ing">'+con+'</td></tr>';
+  }
+  el.innerHTML='<table class="ctbl"><thead><tr><th>Case ID</th><th>분기</th><th>나이</th><th>성별</th><th>보고국</th><th>역할</th><th>병용약(대표)</th></tr></thead><tbody>'+rows+'</tbody></table>'
+    +'<div class="cfoot">표시 '+show+' / 전체 '+(s.a||'—')+'건 · <b>프론트 데모용 더미</b> — 실제론 <code>case_list</code>가 bronze DEMO·DRUG·REAC에서 조회.<br>※ OUTC 미적재 → 결과·중대성 컬럼은 아직 없음(나이·성별·국가·분기·역할·병용약까지).</div>';
 }
 $('#back').addEventListener('click',()=>{
   $('#detailView').hidden=true;$('#detailView').style.display='none';
@@ -396,6 +698,23 @@ $('#dCommentBtn').addEventListener('click',()=>{
   $('#dComment').value='';renderActivity(s);
 });
 $('#dComment').addEventListener('keydown',e=>{if(e.key==='Enter')$('#dCommentBtn').click();});
+
+/* ---- 좌/우 분할 드래그 리사이저 (기본 5:5, 22~78% 제한) ------------------- */
+(function(){
+  const rz=$('#splitResizer'); if(!rz) return;
+  let drag=false;
+  const issue=()=>document.querySelector('.issue');
+  rz.addEventListener('mousedown',e=>{ drag=true; rz.classList.add('drag'); document.body.style.userSelect='none'; e.preventDefault(); });
+  window.addEventListener('mousemove',e=>{
+    if(!drag) return; const el=issue(); if(!el) return;
+    const r=el.getBoundingClientRect();
+    let pct=(e.clientX-r.left)/r.width*100;
+    pct=Math.max(22,Math.min(78,pct));
+    el.style.setProperty('--splitL',pct+'%');
+    if(typeof CY!=='undefined'&&CY) CY.resize();
+  });
+  window.addEventListener('mouseup',()=>{ if(!drag) return; drag=false; rz.classList.remove('drag'); document.body.style.userSelect=''; if(typeof CY!=='undefined'&&CY){ CY.resize(); CY.fit(undefined,24); } });
+})();
 
 /* ---- API 미기동 시 폴백용 목업 (원본 디자인 데모 데이터) ---------------- */
 const MOCKSIG=[
@@ -454,9 +773,17 @@ const MOCKSIG=[
 
 (async()=>{
   $list=$('#list');
+  try{ RXKOR=await fetch(API+'/i18n/reactions').then(r=>r.ok?r.json():{}); }catch(e){ RXKOR={}; }
+  try{ CR=await fetch(API+'/coreport').then(r=>r.ok?r.json():{}); }catch(e){ CR={}; }
   try{ await loadReal(); }
   catch(e){ SIG=MOCKSIG; MODE='mock'; }
   renderList();
+  // 사이드바 뷰 전환
+  document.querySelectorAll('.nav-i[data-view]').forEach(n=>n.addEventListener('click',()=>selectView(n.dataset.view)));
+  const q=$('#q'); let t;
+  q.addEventListener('keydown',e=>{ if(e.key==='Enter'){clearTimeout(t);doSearch(q.value);} });
+  q.addEventListener('input',()=>{ clearTimeout(t); t=setTimeout(()=>doSearch(q.value),400); });
+  $('#qClear').addEventListener('click',()=>{ q.value=''; doSearch(''); q.focus(); });
 })();
 </script>
 </body>
