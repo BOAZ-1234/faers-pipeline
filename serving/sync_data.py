@@ -35,8 +35,8 @@ FILES: dict[str, str] = {
     "kfda_product_ingredient.csv": "inputs/kfda_product_ingredient.csv",
     # MedDRA 29.0 조인 영문PT→한글 사전(라이선스 — 위 주의 참고).
     "reaction_kor.csv": "inputs/reaction_kor.csv",
-    # 시점재현(PIT) 타임라인 오프라인 집계 JSON.
-    "pit_timeline.json": "inputs/pit_timeline.json",
+    # 공동보고 성분 그룹화 클러스터(/coreport 표시 레이어).
+    "coreport_clusters.json": "inputs/coreport_clusters.json",
 }
 
 

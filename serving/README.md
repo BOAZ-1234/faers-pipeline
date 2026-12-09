@@ -32,7 +32,7 @@ uvicorn serving.app:app --host 0.0.0.0 --port 8000
 
 `serving/data/`가 받는 파일(= S3 원본): `fct_signal_scores.parquet`(순위표 v6 log(a)),
 `resolution_merged.csv`+`kfda_product_ingredient.csv`(약명해소), `reaction_kor.csv`(MedDRA 한글, 라이선스),
-`pit_timeline.json`(PIT 타임라인). S3 레이아웃·업로드 위치는 아래 "S3" 절 참고.
+`coreport_clusters.json`(공동보고 그룹). S3 레이아웃·업로드 위치는 아래 "S3" 절 참고.
 
 **부팅 때마다 S3에서 직접 읽고 싶으면**(캐시 없이) 각 env에 `s3://...`를 주면 DuckDB `aws` 확장의
 credential_chain으로 직접 읽는다(단 매 기동 다운로드):
@@ -136,11 +136,11 @@ serving/
   inputs/resolution_merged.csv        # 약명→성분 해소(서빙 /resolve) + dbt 재현용
   inputs/kfda_product_ingredient.csv  # 식약처 한글제품명→영문성분 (한글 검색)
   inputs/reaction_kor.csv             # MedDRA 29.0 영문PT→한글 사전 (★라이선스: 사설 전용, 재배포 금지)
-  inputs/pit_timeline.json            # /timeline 집계 (수KB)
+  inputs/coreport_clusters.json       # 공동보고 성분 그룹화 (/coreport)
   inputs/panel_all.parquet            # 에이전트 2번 signal_timeline 원천 (158MB, 서빙 런타임엔 불필요)
   inputs/{raw_name_entity_map,candidate_merged}.csv   # dbt 재현용 입력
 ```
-서빙 런타임이 쓰는 건 `scoring_v6_loga/…parquet` + `inputs/`의 `resolution_merged`·`kfda_product_ingredient`·`reaction_kor`·`pit_timeline` 4개뿐이며, `sync_data.py`가 이들을 `serving/data/`로 내려받는다.
+서빙 런타임이 쓰는 건 `scoring_v6_loga/…parquet` + `inputs/`의 `resolution_merged`·`kfda_product_ingredient`·`reaction_kor`·`coreport_clusters` 4개뿐이며, `sync_data.py`가 이들을 `serving/data/`로 내려받는다.
 `reaction_kor.csv`는 MedDRA(MSSO) 파생물 → **git 커밋·공개 금지**(그래서 `serving/data/`·`inputs/`의 데이터는 `.gitignore`의 `data/`·`*.csv`로 제외). 구독자 사설 버킷·사설 캐시에서만 사용.
 **v6 = 공식(현행) 순위표.** 서빙·대시보드는 v6를 쓰고 v5는 비교·복구용으로만 둔다.
 log(a) 홀드아웃 최종 확정(깨끗한 1회)·EC2 full 재채점 공식수치는 아래 백테스트 문서의 TODO 참조.
