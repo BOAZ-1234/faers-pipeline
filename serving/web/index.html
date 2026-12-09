@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAERS 신호</title>
+<link id="theme" rel="stylesheet" href="design/themes/report.css">
+<link rel="stylesheet" href="design/base.css">
+<style>
+  /* 테마 비교 막대 — 테마가 정해지면 이 블록과 .cmp 요소를 지운다 */
+  .cmp { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 16px;
+         background: #202124; color: #e8eaed; font: 12px/1.4 -apple-system, "Apple SD Gothic Neo", sans-serif; }
+  .cmp b { font-weight: 600; margin-right: 4px; }
+  .cmp button { font: inherit; color: #e8eaed; background: transparent; border: 1px solid #5f6368; border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+  .cmp button[aria-pressed="true"] { background: #e8eaed; color: #202124; border-color: #e8eaed; }
+  .cmp span { color: #9aa0a6; margin-left: auto; }
+</style>
+</head>
+<body>
+
+<div class="cmp" role="toolbar" aria-label="디자인 테마 비교">
+  <b>디자인 비교</b>
+  <button data-theme="report" aria-pressed="true">A 규제 보고서</button>
+  <button data-theme="console" aria-pressed="false">B 분석 콘솔</button>
+  <button data-theme="editorial" aria-pressed="false">C 데이터 저널리즘</button>
+  <span id="mode"></span>
+</div>
+
+<header class="fx-bar">
+  <div class="fx-brand">FAERS <b>신호</b></div>
+  <form class="fx-find" id="find" role="search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <label class="fx-sr" for="q">약 이름</label>
+    <input id="q" value="Omniscan" placeholder="약 이름 — 브랜드명도 돼요" autocomplete="off">
+  </form>
+  <nav class="fx-tabs" role="tablist" aria-label="화면">
+    <button role="tab" aria-selected="true" aria-controls="v-drug" id="t-drug">약 프로필</button>
+    <button role="tab" aria-selected="false" aria-controls="v-over" id="t-over">전체 성과</button>
+  </nav>
+</header>
+
+<main class="fx-page">
+
+  <section id="v-drug" role="tabpanel" aria-labelledby="t-drug">
+    <div class="fx-head">
+      <div>
+        <h1 class="fx-head__name" id="d-name"></h1>
+        <div class="fx-aliases" id="d-aliases" aria-label="같은 성분으로 묶인 이름"></div>
+      </div>
+      <div class="fx-stats" id="d-stats"></div>
+    </div>
+
+    <div class="fx-main" id="d-main">
+      <div>
+        <p class="fx-label">부작용 <span id="n-pt"></span>개
+          <i class="fx-tip" tabindex="0">i<span>점 하나가 부작용 하나. 오른쪽일수록 많이 함께 신고됐고, 위로 갈수록 다른 약보다 이 약에서 두드러집니다. 칠한 구역(신호 강도 &gt; 0, 3건 이상)에 들어오면 신호입니다.</span></i>
+        </p>
+        <svg class="fx-scatter" id="scatter" viewBox="0 0 640 380" role="img" aria-label="부작용별 함께 신고 건수와 신호 강도 분포"></svg>
+      </div>
+      <aside id="detail" aria-live="polite"></aside>
+    </div>
+    <p class="fx-empty" id="d-empty" hidden></p>
+
+    <div id="d-list">
+      <div class="fx-listhead">
+        <h2>신호 강도 순</h2>
+        <span class="fx-label" style="margin:0">상위 8개</span>
+      </div>
+      <table class="fx-table">
+        <caption class="fx-sr">부작용, 신호 강도 순 상위 8개</caption>
+        <thead><tr>
+          <th scope="col">부작용</th>
+          <th scope="col" class="fx-num">함께 신고</th>
+          <th scope="col" style="width: 32%">신호 강도</th>
+          <th scope="col" class="fx-num" style="width: 4em"></th>
+          <th scope="col">판정</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="v-over" role="tabpanel" aria-labelledby="t-over" hidden>
+    <div class="fx-over">
+      <div>
+        <p class="fx-over__q">FDA 경고보다 얼마나 먼저 알았나</p>
+        <p class="fx-big" id="o-big"></p>
+      </div>
+      <div class="fx-trio" id="o-trio"></div>
+    </div>
+    <svg class="fx-dots" id="dots" viewBox="0 0 960 250" role="img" aria-label="FDA 조치보다 몇 년 먼저 탐지했는지, 한 점이 한 쌍"></svg>
+    <p class="fx-foot">
+      <i class="fx-tip" tabindex="0">i<span id="o-tip"></span></i>
+      한 점 = 한 쌍 · 실측 11/24
+    </p>
+  </section>
+
+</main>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

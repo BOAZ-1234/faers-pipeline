@@ -1,0 +1,77 @@
+/* 테마 B · 분석 콘솔 (console)
+ * 느낌: 관제실·리서치 툴. 어두운 바탕, 고정폭 숫자, 촘촘한 행, 형광 청록 강조.
+ * 데이터를 오래 들여다보고 직접 조작하는 자리(시연·실사용)에 맞다.
+ */
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap");
+
+:root {
+  /* 색 — 어둠 위에 빛 두 개. 청록 = 우리 탐지/조작, 주홍 = 위험 신호 */
+  --bg: #0e1316;
+  --surface: #141b1f;
+  --surface-2: #11171a;
+  --ink: #e4ebee;
+  --ink-2: #a3b0b6;
+  --ink-3: #66757c;
+  --rule: #222c32;
+  --rule-strong: #3a4850;
+  --panel-border: #222c32;
+
+  --accent: #37c6b3;
+  --accent-ink: #5fd8c7;
+  --accent-wash: rgba(55, 198, 179, .16);
+  --on-accent: #0e1316;
+
+  --signal: #ff6a55;
+  --signal-ink: #ff8a78;
+  --signal-wash: rgba(255, 106, 85, .14);
+  --watch-ink: #e8b453;
+  --watch-wash: rgba(232, 180, 83, .13);
+
+  --row-hover: #172025;
+  --row-selected: rgba(55, 198, 179, .09);
+  --meter-track: #1c252a;
+
+  /* 글꼴 */
+  --font-ui: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", sans-serif;
+  --font-display: "Pretendard Variable", Pretendard, sans-serif;
+  --font-num: "JetBrains Mono", ui-monospace, monospace;
+  --display-weight: 600;
+  --display-tracking: -0.015em;
+  --label-weight: 500;
+  --kicker-tracking: 0.14em;
+  --kicker-case: uppercase;
+  --label-tracking: 0.04em;
+  --font-kpi: var(--font-num);
+  --kpi-weight: 400;
+  --kpi-tracking: -0.04em;
+  --fs-hero: 116px;
+
+  /* 글자 크기 — 한 단계 작게, 정보 밀도 우선 */
+  --fs-micro: 11px;
+  --fs-small: 13px;
+  --fs-body: 14px;
+  --fs-lead: 16px;
+  --fs-h3: 17px;
+  --fs-h2: 21px;
+  --fs-title: 24px;
+  --fs-stat: 26px;
+  --fs-kpi: 34px;
+
+  /* 간격 — 촘촘하게 */
+  --sp-1: 4px; --sp-2: 6px; --sp-3: 10px; --sp-4: 14px;
+  --sp-5: 20px; --sp-6: 28px; --sp-7: 40px; --sp-8: 56px;
+  --page-max: 1280px;
+  --gutter: 28px;
+
+  /* 모양 */
+  --radius: 4px;
+  --badge-radius: 3px;
+  --rule-w: 1px;
+  --rule-w-strong: 1px;
+  --row-pad: 7px;
+  --meter-h: 6px;
+  --span-h: 2px;
+  --span-opacity: .9;
+  --lane-label: 200px;
+}
