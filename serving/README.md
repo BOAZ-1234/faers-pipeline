@@ -55,7 +55,7 @@ v5 C2(이전·frozen 보관)는 `.../serving/scoring_v2/dt=20261125/fct_signal_s
 | `FAERS_SIGNALS_SOURCE` | `serving/data/fct_signal_scores.parquet` | 순위표. 로컬 경로 또는 `s3://...`. **공식 = v6 log(a)** |
 | `FAERS_RESOLUTION_SOURCE` | `serving/data/resolution_merged.csv,serving/data/kfda_product_ingredient.csv` | 약명→성분 해소 사전. 콤마로 여러 파일(영문 + 식약처 한글) |
 | `FAERS_REACTION_KOR_SOURCE` | `serving/data/reaction_kor.csv` | MedDRA PT 영문→한글 사전(라이선스). 없으면 PT 영문 폴백 |
-| `FAERS_PIT_TIMELINE_SOURCE` | `serving/data/pit_timeline.json` | `/timeline` 집계 JSON |
+| `FAERS_COREPORT_SOURCE` | `serving/data/coreport_clusters.json` | 공동보고 성분 그룹화 JSON (`/coreport`) |
 | `FAERS_S3_BUCKET` / `FAERS_S3_PREFIX` | `boaz-…-an` / `serving` | `sync_data.py`가 받아올 버킷·프리픽스 |
 | `FAERS_S3_REGION` | `ap-northeast-2` | S3 소스일 때 DuckDB 리전 |
 
@@ -66,13 +66,11 @@ v5 C2(이전·frozen 보관)는 `.../serving/scoring_v2/dt=20261125/fct_signal_s
 | GET | `/health` | 헬스체크 |
 | GET | `/stats` | 행수·성분수·PT수·소스 |
 | GET | `/signals/{ingredient}` | 한 성분의 PT별 신호 (정렬·필터) |
-| GET | `/pt/{pt}/top` | 한 PT에 대해 신호 강한 성분 상위 |
 | GET | `/pair?ingredient=&pt=` | 성분×PT 단일 쌍 |
 | GET | `/top` | 전체 상위 신호 (기본 `min_a=3`) |
 | GET | `/resolve?q=` | 약물명(성분·영문 브랜드·**한글 제품명**) → 순위표에 실재하는 성분 해소 |
 | GET | `/i18n/reactions` | 리액션 PT 영문(소문자)→한글 맵 (순위목록 PT 병기용). MedDRA 29.0 조인 91,082행(커버리지 99.9%). 사전 없으면 `{}`(영문 폴백) |
-| GET | `/bubbles?theme=&n=` | "살아있는 대시보드" 버블 — 주제별 상위 PT 풀에서 매번 랜덤 샘플. `theme`=top·death·recent·multi·random |
-| GET | `/timeline` | 시점재현(PIT) 타임라인 — 분기별 신호지형 크기 + gold 탐지/FDA조치/선제포착 누적(미리 집계한 JSON) |
+| GET | `/coreport` | 공동보고 성분 그룹화 (case-overlap Jaccard+containment 클러스터; 표시 레이어) |
 
 공통 쿼리 파라미터: `order`(ic025·ic·ror·prr·a), `min_a`, `min_ic025`, `limit`(≤500), `offset`.
 `/signals`·`/top`은 `include_non_ae=true`로 비이상반응 PT 필터를 끌 수 있다(기본 필터 ON).
@@ -80,8 +78,8 @@ v5 C2(이전·frozen 보관)는 `.../serving/scoring_v2/dt=20261125/fct_signal_s
 ### 비(非)이상반응 PT 필터 (denylist)
 
 FAERS 상위를 점령하지만 임상적 이상반응이 **아닌** PT(효능부족·허가외사용·투약오류·제품/기기 이슈·노출/비특이)를
-버블·목록·전체상위에서 기본 제외한다. 예: **Off label use**(전체 2위, 168만건·4,336성분), **Drug ineffective**(1위, 249만건),
-Product use issue 등. `app.py`의 `NON_AE_PT` 집합(소문자 PT) → `_DENY_SQL`로 WHERE에 주입. 버블 풀은 startup 집계 시 필터 적용.
+목록·전체상위에서 기본 제외한다. 예: **Off label use**(전체 2위, 168만건·4,336성분), **Drug ineffective**(1위, 249만건),
+Product use issue 등. `app.py`의 `NON_AE_PT` 집합(소문자 PT) → `_DENY_SQL`로 WHERE에 주입.
 중독·자해·용량초과(toxicity)·질병경과·의존 등 **임상적으로 유의한 건 의도적으로 남김**(Overdose·Drug dependence는 상위 유지).
 전량을 보려면 `?include_non_ae=true`.
 
@@ -115,42 +113,14 @@ python serving/inputs/build_reaction_kor.py EN/pt.asc KR/pt.asc path/to/v6_table
 ```
 파일이 없으면 `/i18n/reactions`는 `{}`를 반환하고 PT는 영문으로만 표시된다(비활성·무해).
 
-### 살아있는 대시보드 — 버블 차트 (`/bubbles`)
+### 공동 보고 성분 그룹화 (`/coreport`)
 
-메인 페이지 상단에 방문할 때마다 조합이 바뀌는 이상반응 버블 차트. **주제별 상위 PT 풀(startup 1회 집계, 상위 80)**에서 매번 10~15개를 랜덤 샘플, 원 크기 = 집계값에 비례, 위치는 충돌회피 랜덤 배치. **원에 마우스 올리면(hover)** 그 원이 커지고 주변 원은 작아지며(원 안에 이름+보고건수 표시), 동시에 **인사이트 카드**가 그 자리에 뜬다(PT명 + 총 FAERS 보고건수 + 함께 보고된 성분). 카드의 **성분 클릭 → 상세 보고서**(성분×PT). 즉 메인=구경/발견, 상세=근거 검토로 역할 분리. "다른 버블 보기" 버튼으로 주제·조합 재추첨. (각 버블 payload에 `count`=PT 총 보고건수 포함, 카드 TOP3는 `/pt/{pt}/top?order=a`.)
-
-**주제별 집계 기준(정확히 구분):**
-| theme | 라벨 | 집계 |
-|---|---|---|
-| `top` | 가장 많이 보고된 | `sum(a)` by pt |
-| `death` | 사망 보고에 많이 동반된 | `sum(a*death_frac)` by pt |
-| `recent` | 최근 데이터에서 많은 | `sum(a*recency)` by pt |
-| `multi` | 여러 성분에서 공통 | `count(distinct ingredient)` (게이트 a≥3·ic025>0) by pt |
-
-### 시점재현(PIT) 타임라인 — `/timeline` + 슬라이더 (히어로 "타임라인" 탭)
-
-"우리 게이트가 FDA 조치보다 먼저 신호를 잡는가"를 분기 슬라이더로 보여준다. 패널(분기 스냅샷)+gold을
-**오프라인 집계**(`build_pit_timeline.py`)해 작은 JSON(`inputs/pit_timeline.json`, 수 KB)으로 서빙 —
-158MB 패널을 API에 올리지 않는다. 분기 4개 시계열:
-| 시계열 | 집계 |
-|---|---|
-| `landscape` | MHRA 게이트(a≥3 & ic025>0) 통과 쌍 수 = 신호 지형 크기(배경 area) |
-| `detected` | detectable gold 가 게이트 **최초통과**한 누적 (우리 탐지) |
-| `action` | 그 gold 들의 **FDA 조치** 누적 |
-| `preempt` | FDA 조치 **前** 게이트통과(선제포착) 누적 |
-
-detectable=게이트를 한 번이라도 통과한 gold(347/648). 슬라이더가 분기를 이동하면 그 시점까지는 진한 실선,
-이후는 흐린 점선으로 reveal + readout 갱신. 중간 연도에서 **탐지 곡선이 조치 곡선 위**(예 2015Q4 탐지154 vs 조치96)
-= 선제포착 198건. env `FAERS_PIT_TIMELINE_SOURCE`(기본 `inputs/pit_timeline.json`), 없으면 `{}`·탭 비활성.
-```bash
-python serving/inputs/build_pit_timeline.py            # 기본 _probe/new/v5_pit_out/{panel_all.parquet,gold_cases.csv}
-python serving/inputs/build_pit_timeline.py PANEL.parquet GOLD.csv
-```
+같은 PT를 공유하는 성분쌍의 case-overlap(Jaccard+containment) 클러스터를 미리 집계한 JSON으로 서빙한다.
+표시 레이어일 뿐 탐지·순위·점수에는 영향이 없다(global-latest 스냅샷 기준). 데이터 없으면 `{}`.
 
 예:
 ```bash
 curl "localhost:8000/signals/gadodiamide?limit=5"
-curl "localhost:8000/pt/Keratopathy/top?min_a=3&limit=5"
 curl "localhost:8000/pair?ingredient=gadodiamide&pt=Nephrogenic%20systemic%20fibrosis"
 curl "localhost:8000/top?min_ic025=0&order=ic025&limit=20"   # MHRA 게이트(ic025>0) 상위
 ```

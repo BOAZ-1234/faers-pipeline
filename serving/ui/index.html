@@ -540,34 +540,52 @@ const MECH={
    papers:[['31876543','supports'],['29761234','mentions']]},
  'SIG-131':{tgt:[['SLC5A2','SGLT2']],pw:'Renal glucose reabsorption',sib:['Dapagliflozin','Canagliflozin'],
    papers:[['28123456','supports']]},
- 'SIG-140':{tgt:[['SLC5A2','SGLT2']],pw:'Renal glucose reabsorption',sib:['Empagliflozin','Canagliflozin'],
-   papers:[['30987654','supports']]},
- 'SIG-092':{tgt:[['CYSLTR1','CYSLTR1']],pw:'Leukotriene receptor signaling',sib:['Zafirlukast'],
-   papers:[['31555222','supports'],['32011888','refutes']]},
- 'SIG-155':{tgt:[['GLP1R','GLP1R']],pw:'Incretin signaling',sib:['Liraglutide','Dulaglutide'],
-   papers:[['29333111','mentions']]},
 };
+/* 더미 풀 — MECH에 없는 신호(=실데이터 전부)는 신호 id 시드로 아래 풀에서 일관되게 뽑아 그래프를 채운다 */
+const GPOOL={
+  targets:['EGFR','TNF','VEGFA','HMGCR','PTGS2','SLC6A4','HTR2A','ADRB1','KCNH2','SCN5A','PPARG','NR3C1','DRD2','ACE','F10'],
+  pathways:['Inflammatory response','Apoptotic signaling','Lipid metabolism','Serotonergic synapse','Calcium signaling','Cytochrome P450 metabolism','Cardiac conduction','Immune modulation','Coagulation cascade','Renal handling'],
+  drugs:['Atorvastatin','Metoprolol','Omeprazole','Sertraline','Warfarin','Ibuprofen','Metformin','Lisinopril','Amiodarone','Clopidogrel','Furosemide','Prednisone','Losartan','Diazepam'],
+  reactions:['Nausea','Headache','Dizziness','Rash','Fatigue','Hepatotoxicity','QT prolongation','Thrombocytopenia','Angioedema','Pruritus','Tachycardia','Myalgia','Hypotension','Oedema peripheral'],
+};
+function _pick(rng,arr,k,ex){
+  const pool=arr.filter(x=>!ex||!ex.has(x.toLowerCase())); const out=[]; const used=new Set();
+  while(out.length<k && out.length<pool.length){ const c=pool[Math.floor(rng()*pool.length)]; if(!used.has(c)){used.add(c);out.push(c);} }
+  return out;
+}
+function synthMech(seedStr,drug,rx){
+  const rng=_rng(_seed(seedStr)); const ex=new Set([drug.toLowerCase(),rx.toLowerCase()]);
+  const tg=_pick(rng,GPOOL.targets,1,ex)[0]||'TARGET';
+  const pw=_pick(rng,GPOOL.pathways,1)[0];
+  const sib=_pick(rng,GPOOL.drugs,2,ex);
+  const others=_pick(rng,GPOOL.reactions,2+Math.floor(rng()*2),ex);
+  const pol=['supports','supports','refutes','mentions'];
+  const pmid=()=>String(28000000+Math.floor(rng()*2000000));
+  const papers=[[pmid(),pol[Math.floor(rng()*pol.length)]],[pmid(),rng()>0.5?'supports':'mentions']];
+  return {tgt:[[tg,tg]],pw,sib,others,papers};
+}
 function sigGraph(s){
   const parts=(s.title||'').split('·').map(x=>x.trim());
   const drug=parts[0]||'Drug', rx=(parts[1]||'Reaction').replace(/\s*\(.*\)$/,'');
-  const m=MECH[s.id]; const els=[]; const id=(t,v)=>t+':'+v;
-  els.push({data:{id:id('drug',drug),label:drug,ntype:'drug'}});
-  els.push({data:{id:id('rx',rx),label:rx,ntype:'reaction'}});
-  els.push({data:{id:'e_fa',source:id('drug',drug),target:id('rx',rx),etype:'FAERS',label:'IC025 '+(s.ic025||'')}});
-  if(m){
-    m.tgt.forEach(t=>{ els.push({data:{id:id('tgt',t[0]),label:t[1],ntype:'target'}});
-      els.push({data:{source:id('drug',drug),target:id('tgt',t[0]),etype:'TARGETS'}}); });
-    if(m.pw){ els.push({data:{id:id('pw',m.pw),label:m.pw,ntype:'pathway'}});
-      m.tgt.forEach(t=>els.push({data:{source:id('tgt',t[0]),target:id('pw',m.pw),etype:'IN'}})); }
-    (m.sib||[]).forEach(sb=>{ els.push({data:{id:id('drug',sb),label:sb,ntype:'drug'}});
-      m.tgt.forEach(t=>els.push({data:{source:id('drug',sb),target:id('tgt',t[0]),etype:'TARGETS'}})); });
-    (m.papers||[]).forEach((p,i)=>{ const pid=id('paper',p[0]), cid='claim:'+s.id+':'+i;
-      els.push({data:{id:pid,label:'PMID '+p[0],ntype:'paper'}});
-      els.push({data:{id:cid,label:p[1],ntype:'claim',polarity:p[1]}});
-      els.push({data:{source:pid,target:cid,etype:'REPORTS'}});
-      els.push({data:{source:cid,target:id('drug',drug),etype:'SUBJ'}});
-      els.push({data:{source:cid,target:id('rx',rx),etype:'OBJ'}}); });
-  }
+  const m=MECH[s.id]||synthMech(s.id+'|'+(s.title||''),drug,rx);
+  const els=[], seen=new Set(), id=(t,v)=>t+':'+v;
+  const addN=(nid,data)=>{ if(seen.has(nid))return; seen.add(nid); els.push({data:Object.assign({id:nid},data)}); };
+  const addE=(src,tgt,data)=>{ const eid='e:'+src+'>'+tgt+':'+(data.etype||''); if(seen.has(eid))return; seen.add(eid); els.push({data:Object.assign({id:eid,source:src,target:tgt},data)}); };
+  const dN=id('drug',drug), rN=id('rx',rx);
+  addN(dN,{label:drug,ntype:'drug'});
+  addN(rN,{label:rx,ntype:'reaction'});
+  addE(dN,rN,{etype:'FAERS',label:'IC025 '+(s.ic025||'')});
+  // 표적 + 경로
+  (m.tgt||[]).forEach(t=>{ const tN=id('tgt',t[0]); addN(tN,{label:t[1],ntype:'target'}); addE(dN,tN,{etype:'TARGETS'}); });
+  if(m.pw){ const pN=id('pw',m.pw); addN(pN,{label:m.pw,ntype:'pathway'}); (m.tgt||[]).forEach(t=>addE(id('tgt',t[0]),pN,{etype:'IN'})); }
+  // 같은 표적 공유 유사 약물
+  (m.sib||[]).forEach(sb=>{ const sN=id('drug',sb); addN(sN,{label:sb,ntype:'drug'}); (m.tgt||[]).forEach(t=>addE(sN,id('tgt',t[0]),{etype:'TARGETS'})); });
+  // 같은 약물의 다른 이상반응 (공동보고)
+  (m.others||[]).forEach(o=>{ const oN=id('rx',o); addN(oN,{label:o,ntype:'reaction'}); addE(dN,oN,{etype:'FAERS_W'}); });
+  // 문헌 Claim (지지/상반/언급)
+  (m.papers||[]).forEach((p,i)=>{ const pid=id('paper',p[0]), cid='claim:'+s.id+':'+i;
+    addN(pid,{label:'PMID '+p[0],ntype:'paper'}); addN(cid,{label:p[1],ntype:'claim',polarity:p[1]});
+    addE(pid,cid,{etype:'REPORTS'}); addE(cid,dN,{etype:'SUBJ'}); addE(cid,rN,{etype:'OBJ'}); });
   return els;
 }
 let CY=null;
@@ -589,6 +607,7 @@ function renderGraph(s){
       {selector:'node[polarity="refutes"]',style:{'background-color':'#d9534f'}},
       {selector:'edge',style:{'width':1.2,'line-color':dark?'#3a3d44':'#c7cad0','curve-style':'bezier','target-arrow-shape':'triangle','target-arrow-color':dark?'#3a3d44':'#c7cad0','arrow-scale':0.7}},
       {selector:'edge[etype="FAERS"]',style:{'width':2.4,'line-color':'#e07b39','target-arrow-color':'#e07b39','label':'data(label)','font-size':'8px','color':dark?'#9ca0a7':'#6b6f76','text-background-color':dark?'#0b0c0e':'#fbfbfa','text-background-opacity':1,'text-background-padding':'2px'}},
+      {selector:'edge[etype="FAERS_W"]',style:{'width':1.3,'line-color':'#e0a9c9','target-arrow-color':'#e0a9c9','line-style':'dashed'}},
     ],
     layout:{name:'cose',animate:false,padding:24,nodeRepulsion:9000,idealEdgeLength:70},
     minZoom:0.3,maxZoom:2.5,wheelSensitivity:0.25

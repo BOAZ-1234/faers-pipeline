@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import math
 import os
-import random
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal, Optional
@@ -48,10 +47,6 @@ RESOLUTION_SOURCE = os.environ.get("FAERS_RESOLUTION_SOURCE", DEFAULT_RESOLUTION
 # CSV 스키마: pt_canon(영문 PT 소문자), pt(영문), kor(한글). 없으면 영문으로 폴백.
 DEFAULT_RX_KOR = str(DATA_DIR / "reaction_kor.csv")
 REACTION_KOR_SOURCE = os.environ.get("FAERS_REACTION_KOR_SOURCE", DEFAULT_RX_KOR)
-# 시점재현(PIT) 타임라인 — 순위 기반 성능평가 JSON(엄밀 as-of 재집계 → IC025 vs v6).
-# 과거 gate 기반 타임라인(pit_timeline.json)은 분리 보관(서빙 안 함).
-DEFAULT_PIT = str(DATA_DIR / "pit_ranking_timeline.json")
-PIT_SOURCE = os.environ.get("FAERS_PIT_TIMELINE_SOURCE", DEFAULT_PIT)
 # 공동 보고 성분 그룹화 JSON (case-overlap; 표시 레이어 — 탐지/순위 불변).
 DEFAULT_COREPORT = str(DATA_DIR / "coreport_clusters.json")
 COREPORT_SOURCE = os.environ.get("FAERS_COREPORT_SOURCE", DEFAULT_COREPORT)
@@ -130,32 +125,6 @@ _con: Optional[duckdb.DuckDBPyConnection] = None
 # 리액션 PT 영문(canonical, 소문자) → 한글명
 _rx_kor: dict[str, str] = {}
 
-# "살아있는 대시보드" 버블 차트 — 주제별 상위 PT 풀(startup 집계, 매 방문 랜덤 샘플).
-# 각 주제의 집계 기준은 정확히 구분된다(중복 금지):
-BUBBLE_THEMES = {
-    "top": (
-        "가장 많이 보고된 이상반응",
-        "SELECT pt, sum(a) v FROM signals WHERE a IS NOT NULL GROUP BY pt",
-    ),
-    "death": (
-        "사망 보고에 많이 동반된 이상반응",
-        "SELECT pt, sum(a*death_frac) v FROM signals WHERE death_frac IS NOT NULL GROUP BY pt",
-    ),
-    "recent": (
-        "최근 데이터에서 많이 등장한 이상반응",
-        "SELECT pt, sum(a*recency) v FROM signals WHERE recency IS NOT NULL GROUP BY pt",
-    ),
-    "multi": (
-        "여러 성분에서 공통으로 나타난 이상반응",
-        "SELECT pt, count(DISTINCT ingredient) v FROM signals WHERE a>=3 AND ic025>0 GROUP BY pt",
-    ),
-}
-_bubble_pools: dict[str, list[dict]] = {}  # theme -> [{pt, value}] (상위 POOL개)
-BUBBLE_POOL = 80
-# PT별 총 FAERS 보고건수(sum a) — 버블 인사이트 카드의 대표 수치용.
-_pt_report_count: dict[str, int] = {}
-# 시점재현(PIT) 타임라인 시계열 (startup 로드)
-_pit_timeline: dict = {}
 # 공동 보고 성분 그룹화 (case-overlap Jaccard+containment; 표시 레이어, startup 로드)
 _coreport: dict = {}
 
@@ -252,34 +221,6 @@ async def lifespan(app: FastAPI):
                         _rx_kor[pc] = kor
         except Exception as exc:  # pragma: no cover
             print(f"[i18n] 리액션 한글사전 적재 실패: {exc}")
-    # 버블 차트 주제별 풀 집계 (startup 1회).
-    for theme, (_label, agg) in BUBBLE_THEMES.items():
-        try:
-            rows = con.execute(
-                f"SELECT pt, v FROM ({agg}) WHERE pt IS NOT NULL AND v>0 "
-                f"AND {_DENY_SQL} "
-                f"ORDER BY v DESC LIMIT {BUBBLE_POOL}"
-            ).fetchall()
-            _bubble_pools[theme] = [{"pt": r[0], "value": float(r[1])} for r in rows]
-        except Exception as exc:  # pragma: no cover
-            print(f"[bubbles] 주제 {theme} 집계 실패: {exc}")
-            _bubble_pools[theme] = []
-    # PT별 총 보고건수(sum a) 사전집계 — 버블 인사이트 카드용.
-    try:
-        for pt, s in con.execute(
-            "SELECT pt, sum(a) FROM signals WHERE a IS NOT NULL AND pt IS NOT NULL GROUP BY pt"
-        ).fetchall():
-            _pt_report_count[pt] = int(s)
-    except Exception as exc:  # pragma: no cover
-        print(f"[bubbles] PT 보고건수 집계 실패: {exc}")
-    # PIT 타임라인 JSON 로드 (있으면).
-    if PIT_SOURCE and Path(PIT_SOURCE).exists():
-        try:
-            import json as _json
-            with open(PIT_SOURCE, encoding="utf-8") as fh:
-                _pit_timeline.update(_json.load(fh))
-        except Exception as exc:  # pragma: no cover
-            print(f"[timeline] PIT 타임라인 적재 실패: {exc}")
     # 공동 보고 그룹화 JSON 로드 (있으면).
     if COREPORT_SOURCE and Path(COREPORT_SOURCE).exists():
         try:
@@ -332,40 +273,6 @@ def ui():
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok" if _con is not None else "loading"}
-
-
-@app.get("/bubbles")
-def bubbles(
-    theme: str = Query("random", description="top·death·recent·multi·random"),
-    n: int = Query(0, ge=0, le=30, description="버블 개수(0=랜덤 10~15)"),
-) -> dict:
-    """살아있는 대시보드용 — 주제별 상위 PT 풀에서 매번 랜덤 샘플.
-
-    버블 크기는 value(주제별 집계값)에 비례. 각 버블에 count(=총 보고건수 sum a)도 실어
-    프런트의 인사이트 카드(총 보고건수 + 관련 성분 TOP3)에서 쓴다.
-    """
-    if theme == "random" or theme not in BUBBLE_THEMES:
-        theme = random.choice(list(BUBBLE_THEMES))
-    pool = _bubble_pools.get(theme, [])
-    k = n or random.randint(10, 15)
-    picked = random.sample(pool, min(k, len(pool))) if pool else []
-    bubbles = []
-    for p in picked:
-        b = {"pt": p["pt"], "value": p["value"],
-             "count": _pt_report_count.get(p["pt"], int(p["value"]))}
-        kr = _rx_kor.get(p["pt"].lower())
-        if kr:
-            b["pt_kr"] = kr
-        bubbles.append(b)
-    label, _agg = BUBBLE_THEMES[theme]
-    return {"theme": theme, "label": label, "bubbles": bubbles}
-
-
-@app.get("/timeline")
-def timeline() -> dict:
-    """시점재현(PIT) 타임라인 — 순위 기반 성능(IC025 vs v6) 분기별 누적 Recall@K + 리드타임.
-    엄밀 as-of 재집계. 데이터 없으면 {}."""
-    return _pit_timeline
 
 
 @app.get("/coreport")
@@ -478,34 +385,6 @@ def signals_by_ingredient(
     out = _rows_to_signals(cur)
     if not out and offset == 0:
         raise HTTPException(status_code=404, detail=f"no signals for ingredient '{ingredient}'")
-    return out
-
-
-@app.get("/pt/{pt}/top", response_model=list[Signal])
-def top_ingredients_for_pt(
-    pt: str,
-    order: Literal["ic025", "ic", "ror", "prr", "a", "score_c2"] = "ic025",
-    min_a: int = Query(0, ge=0),
-    min_ic025: Optional[float] = Query(None),
-    limit: int = Query(50, ge=1, le=MAX_LIMIT),
-    offset: int = Query(0, ge=0),
-) -> list[Signal]:
-    """한 이상반응(PT)에 대해 신호가 강한 성분 상위 목록."""
-    conds = ["pt = ?", "a >= ?"]
-    params: list = [pt, min_a]
-    if min_ic025 is not None:
-        conds.append("ic025 >= ?")
-        params.append(min_ic025)
-    sql = (
-        f"SELECT * FROM signals WHERE {' AND '.join(conds)} "
-        f"ORDER BY {ORDERABLE[order]} DESC NULLS LAST LIMIT ? OFFSET ?"
-    )
-    params += [limit, offset]
-    cur = _cur()
-    cur.execute(sql, params)
-    out = _rows_to_signals(cur)
-    if not out and offset == 0:
-        raise HTTPException(status_code=404, detail=f"no signals for pt '{pt}'")
     return out
 
 
