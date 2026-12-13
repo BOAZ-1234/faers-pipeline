@@ -4,33 +4,21 @@
 
 ---
 
-**현재 진행 상황 (2026-11-19 기준)**
+**현재 진행 상황 (2026-12-14 기준)** — PR 상태는 GitHub에서 바로 확인 가능하니 여기선 생략, 실제 진행/결정 사항만 기록
 
-| PR | 상태 | 내용 |
-|---|---|---|
-| PR#62 | ✅ 머지 완료 | Stage 3 품질 게이트(Gate 2·3·4), Recall 상한 64.5% |
-| PR#65 | ✅ 머지 완료 (11/14) | B단계 그레인 계약 추가 (이수연) |
-| PR#67 | ✅ 머지 완료 | GPU pilot benchmark.py + stage3_judge_hakyung.txt (함하경) |
-| PR#69 | ✅ 머지 완료 | GPU 서버 세팅 (이지훈) |
-| PR#73 | ✅ 머지 완료 (11/16) | B단계 실데이터 연결 + GOLD IC025 집계 v1 (이수연) |
-| PR#75 | ✅ 머지 완료 (11/19) | D단계 백테스트 하네스 — v1(IC025) 완료 + v2~v5 준비 (장수연) |
-| PR#78 | 🔍 리뷰 대기 | FAERS OUTC 적재 + D단계 v3~v5 랭킹 피처 모델 — 서버 실데이터 빌드·정합성 테스트 PASS (이지훈) |
-| PR#79 | 🔍 리뷰 대기 | #75 후속 — v3~v5 학습 결합 cross-fit 채점 버그 수정 + 배경 음성 옵션 (이지훈) |
+**11/24 완료 (PR 없이 릴리즈로 공유 — git엔 코드 변경 없음)**
+- [x] 이수연 — D단계 v2(시점 PIT 리드타임) — 릴리즈 `d-stage-v2-leadtime-2026-11-24`. 양성 651개 중 176개(27.0%)가 FDA 조치 이전에 탐지됨, 리드타임 중앙값 **14분기(3.5년)**. 한계: caseversion을 분기별 아니라 전체 최신 1회로 근사 — 리드타임 과대추정 가능(보고 시 명시 필요)
+- [x] 함하경 — 부작용 사전 확장 — 릴리즈 `reaction-dict-2026-11-24`. 채점가능 양성 커버리지 49.7%→**74.2%**
+- [ ] 이지훈 — 확장 사전으로 v1~v5 재측정 → PR#79 결과표 갱신. **미착수로 보임** (git에 후속 커밋 없음)
+- [ ] 팀 결정 — ① v3~v5 배경 음성 기본값(`--bg-neg-ratio 3`?) ② 최종 랭킹 v1e vs v5 — 재측정 전까지 보류
+- [x] 장수연 — 중간발표 기획 — 완료
+- [ ] 담당 미정 — Drugs@FDA 시점 라벨 수집(2장 참고) — v2~v5 라벨 필터 입력, 아직 없음
 
-**이번 주 데드라인 (2026-11-17)** — D단계 v1 백테스트 결과 보고 후 v2~v5 진행 결정(B안)
-- [ ] 이수연 — D단계 v2(시점 PIT 리드타임) 진행
-- [x] 이지훈 — D단계 v3~v5 피처 집계(death_frac·dechal_frac·rechal_frac·recency) — PR#78, faers-work 실데이터 빌드 완료(3,805,363쌍, 결측 0)
-- [ ] 함하경 — 부작용 사전(`reaction_dict_final.csv`) 확장 — 실패 signal 137개 매핑
-- [ ] 장수연 — 중간발표 기획
-
-**11/19 추가 요청** — v3~v5 실데이터 백테스트(1차, 반응 사전 없이)에서 새로 드러난 것. ★ = 기존 계획에 없던 항목
-- [ ] ★ 이수연 — `fct_signal_scores` 서버(faers-work 16GB) OOM 수정. `latest_rows`가 617M행을 `f.*`(전체 컬럼)로 끌고 감 → 필요한 컬럼만 쓰거나 `int_signal_*` 중간 표 재사용. 지금은 Release `fct-signal-scores-v1-2026-11-16` parquet로 우회 중(피처와 키·a 일치 확인). v2 as_of 스냅샷도 같은 집계라 같은 문제 예상
-- [ ] ★ 함하경 — 확장한 `reaction_dict_final.csv`를 Release(또는 서버 `~/jihun/dict/`)에 공유. gitignore라 레포에 없어서 지금 채점가능 양성이 245/493(커버리지 49.7%)
-- [ ] ★ 이지훈 — 사전 들어오면 v1~v5 재측정 → 수정 PR 결과표 갱신
-- [ ] ★ 팀 결정 — ① v3~v5 배경 음성 기본값(`--bg-neg-ratio 3`?) ② 최종 랭킹 v1e vs v5. 사전 반영 재측정 후 결정
-- [ ] ★ 담당 미정 — Drugs@FDA 시점 라벨 수집(아래 2장) — v2~v5 라벨 필터(`label_excludes`) 입력. 없으면 필터 미적용(경고만)
-
-1차 결과(잠정, 게이트 후 후보 832,760, 채점가능 양성 245): Recall@100k — v1 22.9% · v1e 31.0% · v5 + 배경 음성×3 **35.5%**(Lift 3.0x). 배경 음성 없이 학습하면 v3 Lift@100k 0.6x(무작위 이하) — "양성 vs FDA 검토 음성"만으로는 신호 vs 배경을 못 배움
+**12/14 신규 — 에이전트(Signal Dossier) 2주 구현 착수** (상세는 6장)
+- [ ] 1번 이지훈 — 내부 데이터 툴 5종(signal_detail·compare_context·case_features·drug_profile·case_list) — PR#86 리뷰 대기 중
+- [ ] 2번 이수연 — `signal_timeline` API(분기별 추이 + 리드타임, `panel_all.parquet` 기반)
+- [ ] 3번 장수연 — 외부 근거(FDA 라벨·Europe PMC) + 병용약 전담(comedication·check_combination/RxNorm)
+- [ ] 4번 함하경 — LangGraph·Langfuse·Pydantic 환경 + 공통 반환 봉투(§6 계약) + Mock 흐름 + 최종 통합/LLM 보고서
 
 ---
 
@@ -322,10 +310,36 @@ run 메타데이터 스키마:
 - [ ] 세부1 — 게이트·필터 구현 (동의어 묶음 21개 포함)
 - [x] 세부2(장수연) — 채점기 골격 (PR#7)
 - [x] 세부2(장수연) — 정답지 1,715쌍 분할 + 2023년 컷오프 (PR#15)
-- [x] 세부2(장수연) — v1(IC025 단독) 백테스트 완료 + `IC025×log(a)` 랭킹 옵션 추가 (PR#75, 리뷰 대기)
-- [ ] 이수연 — v2 시점(PIT) 리드타임: 분기별 `as_of` 최초탐지 추출(`first_detection.csv`) — 11/17 착수
+- [x] 세부2(장수연) — v1(IC025 단독) 백테스트 완료 + `IC025×log(a)` 랭킹 옵션 추가 (PR#75, 머지 완료)
+- [x] 이수연 — v2 시점(PIT) 리드타임: EC2에서 `fact`(598,087,203행) 빌드 → `finish_pit.py` 단일패스 → `first_detection.csv`(10,759행) → 양성 651개 중 176개(27.0%) 조치 이전 탐지, 중앙값 14분기(3.5년). 릴리즈 `d-stage-v2-leadtime-2026-11-24`. 한계: caseversion 전체 최신 1회 근사
 - [x] 이지훈 — v3~v5 피처 집계(`death_frac`·`dechal_frac`·`rechal_frac`·`recency`) — PR#78. `fct_signal_features`·`fct_signal_ranking_input`, `assert_features_align_with_scores` PASS
-- [ ] ★ 이지훈 — v3~v5 학습 결합 버그 수정(PR#79) — 라벨 점·라벨 없는 점을 다른 모델로 채점해 순위가 깨지던 것(v3 Lift 1122x 아티팩트) → cross-fit, 배경 음성 옵션
-- [ ] 함하경 — 부작용 사전(`reaction_dict_final.csv`) 확장, 실패 signal 137개 매핑 — 11/17 착수
-- [ ] 장수연 — 중간발표 기획 — 11/17 착수
-- [ ] 세부3 — dbt 마트·FastAPI·화면 2개
+- [x] ★ 이지훈 — v3~v5 학습 결합 버그 수정(PR#79, 머지 완료) — 라벨 점·라벨 없는 점을 다른 모델로 채점해 순위가 깨지던 것(v3 Lift 1122x 아티팩트) → cross-fit, 배경 음성 옵션
+- [ ] ★ 이지훈 — 확장 반응사전(74.2%)으로 v1~v5 재측정 → PR#79 결과표 갱신. 미착수로 보임
+- [x] 함하경 — 부작용 사전(`reaction_dict_final.csv`) 확장 — 릴리즈 `reaction-dict-2026-11-24`, 채점가능 양성 커버리지 49.7%→74.2%
+- [x] 장수연 — 중간발표 기획 — 완료
+- [x] 세부3 — dbt 마트·FastAPI·화면 2개 — PR#84 머지(서빙 레이어+통합 대시보드). 지식그래프 패널은 아직 프런트 더미, `/graph` 백엔드 연동은 후속. 디자인 시안(테마 A/B/C) PR#83 리뷰 대기
+
+---
+
+## 6. 에이전트(Signal Dossier) — 2주 구현 (2026-12-14 착수)
+
+**한 줄**: 신호 하나를 클릭하면 조사 절차를 수행하고 근거가 정리된 평가 보고서를 자동으로 쓰는 에이전트. 챗봇형 Q&A가 아니라, 신호 상태(평가생략/약신호/유효신호)에 따라 **조사 범위를 스스로 분기**하고, 없는 근거는 만들지 않고 모든 수치를 출처에 연결한다.
+
+**흐름**: 신호 클릭 → 상태 확인(평가생략/약신호/유효신호) → 내부 조사(통계·시간추이·비교·사례특성) → (조건부) 외부 조회(FDA 라벨·Europe PMC·RxNorm) → 근거 검증 후 보고서 생성(수치 인용·판정 제안, 최종 판단은 사람)
+
+**역할 분담** (에이전트를 4등분하는 게 아니라 툴·데이터 영역을 나누고 4번이 통합)
+
+| 담당 | 역할 | 맡는 툴 |
+|---|---|---|
+| **1번 이지훈** | 내부 데이터 | ① signal_detail · ③ compare_context · ④ case_features · ⑥ drug_profile(한국 대표약) · ⑦ case_list(개별 신고 드릴다운, bronze DEMO/DRUG/REAC 신규) |
+| **2번 이수연** | 시간추이·리드타임 | ② signal_timeline — 신규 `GET /timeline/pair?ingredient=&pt=`. 소스: `serving/inputs/panel_all.parquet`(158MB, 전 쌍 분기스냅샷) + `d_stage/gold_cases.csv`(action_q). 출력: `{series:[{q,a,ic025}], first_q, trend, lead_quarters\|null}` |
+| **3번 장수연** | 외부 근거 + 병용약 | ⑤ check_fda_label(openFDA) · search_europepmc(Europe PMC) · ⑧ comedication(내부 `/comeds` 집계) · check_combination(RxNorm 복합제 구성) |
+| **4번 함하경** | 통합 | 클릭 이벤트 연결 · 상태 분기 · 툴 실행순서/조건부 호출 · LLM 보고서(6항목) · 인용 검증 · 상세패널 UI. 1~3번 기다리지 않고 Mock JSON으로 전체 흐름 먼저 구성 |
+
+**공통 데이터 계약 (확정 — 1주차에 바꾸지 않음)**: 모든 툴은 바깥 구조를 통일(`status: success|no_data|error`, `data`, `sources: [{type, ref}]`, `caveats`). `type` ∈ `internal`/`openfda_label`/`europepmc`/`kfda`. 1번(내부)·3번(외부)이 같은 키로 안 내면 4번의 인용검증이 통과 못 함.
+
+**기술 스택**: LangGraph(실행 흐름·조건부 분기) + Langfuse(추적·평가) + Pydantic(반환값·보고서 형식) + 기존 FastAPI + LLM(모델 후보 2개 비교 후 1주차 중 확정, Claude 계열 기본). LangSmith 등 추가 레이어는 안 붙임 — "자율 멀티에이전트 아니라 정해진 PV 기준으로 근거를 선택 수집해 보고서를 쓰는 시스템".
+
+**일정**: 1주 개별 툴·환경(병렬 시작 가능) → 2주 통합(툴 연결·조건부 실행·LLM 보고서) → 이후 발표 준비.
+
+**정직한 한계(데이터)**: FAERS 적재분은 DEMO/DRUG/REAC뿐, **OUTC·THER·INDI 미적재** — 중대성 전체·발현시점·적응증 칸은 "자료 부족"으로 표시. 개별 사례 서술문·노출 분모·기전은 공개 FAERS에 없음 → 외부 조회 또는 "자료 부족". `compare_context`는 ATC 계열정보 없음(캐비앗 명시).
