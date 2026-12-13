@@ -253,10 +253,16 @@ async def lifespan(app: FastAPI):
     # 에이전트 ⑥⑦ 원천 (선택). 파일이 없으면 해당 API만 503.
     for name, src, ddl in (
         ("kfda", KFDA_SOURCE,
-         "CREATE TABLE kfda AS SELECT DISTINCT trim(raw_drug_name) AS product, "
-         "  lower(trim(ing)) AS ing, len(string_split(resolved_ingredient_set, '|')) AS n_ing "
-         "FROM read_csv_auto('{src}', header=true, all_varchar=true), "
-         "  unnest(string_split(resolved_ingredient_set, '|')) AS t(ing)"),
+         # 사전은 염 이름과 성분명을 같이 적는다(노바스크 = 'Amlodipine Besylate|Amlodipine').
+         # 그대로 세면 단일제가 복합제로 보이므로, 목록 안 다른 성분명으로 시작하는 염 이름은 빼고 센다.
+         # brand = 함량·괄호 앞까지의 이름(노바스크정5밀리그람(…) → 노바스크정).
+         "CREATE TABLE kfda AS WITH p AS ("
+         "  SELECT DISTINCT trim(raw_drug_name) AS product, list_distinct(list_transform("
+         "    string_split(resolved_ingredient_set, '|'), lambda x: lower(trim(x)))) AS ings "
+         "  FROM read_csv_auto('{src}', header=true, all_varchar=true)) "
+         "SELECT product, coalesce(nullif(trim(regexp_extract(product, '^[^0-9(]+')), ''), product) AS brand, "
+         "  unnest(ings) AS ing, len(list_filter(ings, lambda x: "
+         "    len(list_filter(ings, lambda y: starts_with(x, y || ' '))) = 0)) AS n_ing FROM p"),
         ("case_list", CASE_LIST_SOURCE,
          "CREATE VIEW case_list AS SELECT * FROM read_parquet('{src}')"),
     ):
@@ -494,18 +500,22 @@ def _require(cur, name: str) -> None:
 def drug_profile(ingredient: str, limit: int = Query(5, ge=1, le=50)) -> DrugProfile:
     """성분의 한국 허가 제품명.
 
-    판매량 자료가 없어 '대표'는 규칙으로 고른다: 단일성분 → 수출용 아님 → 이름이 짧은 순.
+    판매량 자료가 없어 '대표'는 규칙으로 고른다: 단일성분 → 수출용 아님 → 허가 품목(함량·제형)이 많은 순.
+    함량만 다른 제품은 한 이름으로 묶는다. n_kr_products 는 묶기 전 전체 품목 수.
     """
     cur = _cur()
     _require(cur, "kfda")
+    total = cur.execute(
+        "SELECT count(DISTINCT product) FROM kfda WHERE ing = lower(?)", [ingredient]).fetchone()[0]
+    if not total:
+        raise HTTPException(status_code=404, detail="no kr product")
     rows = cur.execute(
-        "SELECT product, count(*) OVER () FROM kfda WHERE ing = lower(?) "
-        "ORDER BY n_ing > 1, contains(product, '수출'), length(product), product LIMIT ?",
+        "SELECT brand FROM kfda WHERE ing = lower(?) GROUP BY brand "
+        "ORDER BY min(n_ing) > 1, bool_and(contains(product, '수출용')), "
+        "  count(DISTINCT product) DESC, length(brand), brand LIMIT ?",
         [ingredient, limit],
     ).fetchall()
-    if not rows:
-        raise HTTPException(status_code=404, detail="no kr product")
-    return DrugProfile(ingredient=ingredient, kr_products=[r[0] for r in rows], n_kr_products=rows[0][1])
+    return DrugProfile(ingredient=ingredient, kr_products=[r[0] for r in rows], n_kr_products=total)
 
 
 @app.get("/cases", response_model=CaseList)

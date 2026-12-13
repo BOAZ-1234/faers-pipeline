@@ -57,7 +57,10 @@ def client(tmp_path_factory):
     kfda_path = path.with_name("kfda.csv")
     kfda_path.write_text(
         "raw_drug_name,resolved_ingredient_set\n"
-        "복합정,drug1|drug2\n드럭원정500밀리그램,Drug1\n드럭원정,Drug1\n드럭(수출용),drug1\n"
+        "복합정10/5밀리그램,drug1 calcium|drug2|drug1\n복합정20/5밀리그램,drug1 calcium|drug2|drug1\n"
+        "복합정40/5밀리그램,drug1 calcium|drug2|drug1\n"
+        "원조정5밀리그람(드럭원칼슘),Drug1 Calcium|Drug1\n원조정10밀리그람(드럭원칼슘),Drug1 Calcium|Drug1\n"
+        "가정(드럭원),Drug1|Drug1\n드럭정(수출용),drug1\n"
         "나눔정,a/b acid\n", encoding="utf-8")
 
     from serving import app as serving_app
@@ -123,8 +126,9 @@ def test_case_list_distinguishes_below_gate_and_stale_file(client):
 
 def test_drug_profile_prefers_single_ingredient_domestic(client):
     out = _drug_profile("drug1", client)
-    assert out.data["kr_products"] == ["드럭원정", "드럭원정500밀리그램", "드럭(수출용)", "복합정"]
-    assert out.data["n_kr_products"] == 4
+    # 염 이름이 같이 적힌 단일제(원조정)는 복합제가 아니다. 함량만 다른 제품은 한 이름으로 묶인다.
+    assert out.data["kr_products"] == ["원조정", "가정", "드럭정", "복합정"]
+    assert out.data["n_kr_products"] == 7
     assert out.data["indication"] is None and out.data["drug_class"] is None
     assert out.sources[0].type == "kfda"
 

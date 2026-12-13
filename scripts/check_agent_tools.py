@@ -24,7 +24,8 @@ from agent.tools.signal_detail import signal_detail  # noqa: E402
 from serving import app as serving_app  # noqa: E402
 
 KNOWN = ("gadodiamide", "Nephrogenic systemic fibrosis")
-KR_SAMPLES = ["acetaminophen", "ibuprofen", "atorvastatin", "metformin", "amlodipine"]
+KR_SAMPLES = {"acetaminophen": "타이레놀", "ibuprofen": "애드빌", "atorvastatin": "리피토",
+              "metformin": "글루코파지", "amlodipine": "노바스크"}
 failed = 0
 
 
@@ -100,10 +101,18 @@ def main() -> int:
             check("기준 미달 쌍 → no_data", case_list(*below, client).status == "no_data")
 
         print("\n⑥ drug_profile — 제품명이 성분과 맞는지 눈으로 확인")
-        for ing in KR_SAMPLES:
+        sets = dict(con.execute("select trim(raw_drug_name), lower(resolved_ingredient_set) from read_csv_auto(?, "
+                                "header=true, all_varchar=true)", [serving_app.KFDA_SOURCE]).fetchall())
+        for ing, brand in KR_SAMPLES.items():
             d = drug_profile(ing, client)
-            check(ing, d.status == "success",
-                  f"{d.data['n_kr_products']}개: {', '.join(d.data['kr_products'])}" if d.data else str(d.caveats or d.error))
+            if not d.data:
+                check(ing, False, str(d.caveats or d.error))
+                continue
+            # 대표로 나온 이름마다, 성분이 전부 이 성분(또는 그 염)인 제품이 실제로 있어야 한다
+            ok = all(any(p.startswith(name) and all((x.strip() + " ").startswith(ing + " ") for x in s.split("|"))
+                         for p, s in sets.items() if s) for name in d.data["kr_products"])
+            check(f"{ing} 단일제만 나옴", ok, f"{d.data['n_kr_products']:,}품목: {', '.join(d.data['kr_products'])}"
+                  f" / {brand} {'있음' if any(brand in n for n in d.data['kr_products']) else '없음'}")
 
         if has_cases:
             print("\n⑦ 개별 신고 예시 —", " × ".join(KNOWN))
