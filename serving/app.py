@@ -55,6 +55,10 @@ COREPORT_SOURCE = os.environ.get("FAERS_COREPORT_SOURCE", DEFAULT_COREPORT)
 KFDA_SOURCE = os.environ.get("FAERS_KFDA_SOURCE", str(DATA_DIR / "kfda_product_ingredient.csv"))
 # 개별 신고 목록(에이전트 ⑦). build_case_list.py 산출물 — 커서 메모리에 올리지 않고 파일에서 바로 읽는다.
 CASE_LIST_SOURCE = os.environ.get("FAERS_CASE_LIST_SOURCE", str(DATA_DIR / "case_list.parquet"))
+# 분기별 스냅샷 패널(에이전트 ② signal_timeline 원천) + FDA 조치 정답(리드타임 계산용). 둘 다 선택 —
+# 없으면 /timeline/pair 는 503(panel) 또는 lead_quarters 가 항상 null(gold).
+PANEL_SOURCE = os.environ.get("FAERS_PANEL_SOURCE", str(DATA_DIR / "panel_all.parquet"))
+GOLD_SOURCE = os.environ.get("FAERS_GOLD_SOURCE", str(DATA_DIR / "gold_cases.csv"))
 
 # 정렬 허용 컬럼 (화이트리스트 — 문자열 포맷 주입 방지)
 ORDERABLE = {
@@ -194,6 +198,21 @@ class DrugProfile(BaseModel):
     n_kr_products: int
 
 
+class QuarterPoint(BaseModel):
+    q: int                  # 선형 분기 인덱스 = year*4 + (분기-1) (scoring.pit.quarter_index 와 동일 인코딩)
+    quarter_label: str      # 사람이 읽는 표기 (예: "2016Q2")
+    a: float
+    ic025: Optional[float]
+
+
+class SignalTimeline(BaseModel):
+    series: list[QuarterPoint]
+    first_q: Optional[int]           # 게이트(a>=3, ic025>0) 최초 통과 분기. 한 번도 없으면 null
+    first_quarter_label: Optional[str]
+    trend: Optional[Literal["increasing", "decreasing", "flat"]]  # 최근 4분기 a 기울기 부호
+    lead_quarters: Optional[int]     # action_q - first_q. gold 양성이 아니거나 게이트 미통과면 null
+
+
 class Stats(BaseModel):
     rows: int
     ingredients: int
@@ -213,7 +232,7 @@ async def lifespan(app: FastAPI):
     # EC2(faers-ec2-role)에서 띄우면 키 주입 없이 프라이빗 버킷을 읽는다.
     need_s3 = any(
         s and s.startswith("s3://")
-        for s in (SOURCE, RESOLUTION_SOURCE, KFDA_SOURCE, CASE_LIST_SOURCE)
+        for s in (SOURCE, RESOLUTION_SOURCE, KFDA_SOURCE, CASE_LIST_SOURCE, PANEL_SOURCE, GOLD_SOURCE)
     )
     if need_s3:
         region = os.environ.get("FAERS_S3_REGION", "ap-northeast-2")
@@ -250,8 +269,14 @@ async def lifespan(app: FastAPI):
                 print(f"[resolve] 사전 적재 실패({src}): {exc}")
         if made:
             con.execute("CREATE INDEX idx_raw ON resolution(raw_drug_name)")
-    # 에이전트 ⑥⑦ 원천 (선택). 파일이 없으면 해당 API만 503.
+    # 에이전트 ⑥⑦② 원천 (선택). 파일이 없으면 해당 API만 503(gold 없으면 lead_quarters 만 null).
     for name, src, ddl in (
+        ("panel", PANEL_SOURCE, "CREATE TABLE panel AS SELECT * FROM read_parquet('{src}')"),
+        ("gold", GOLD_SOURCE,
+         # key 는 'ingredient||pt' 합성키(scoring.keys.make_key 와 동일 구분자).
+         "CREATE TABLE gold AS SELECT split_part(key, '||', 1) AS ingredient, "
+         "split_part(key, '||', 2) AS pt, action_q "
+         "FROM read_csv_auto('{src}', header=true)"),
         ("kfda", KFDA_SOURCE,
          # 사전은 염 이름과 성분명을 같이 적는다(노바스크 = 'Amlodipine Besylate|Amlodipine').
          # 그대로 세면 단일제가 복합제로 보이므로, 목록 안 다른 성분명으로 시작하는 염 이름은 빼고 센다.
@@ -270,6 +295,14 @@ async def lifespan(app: FastAPI):
             con.execute(ddl.format(src=src.replace("'", "''")))
         except duckdb.Error as exc:
             print(f"[{name}] 적재 실패({src}): {type(exc).__name__}")
+    for tbl, idx_sql in (
+        ("panel", "CREATE INDEX idx_panel ON panel(ingredient, pt)"),
+        ("gold", "CREATE INDEX idx_gold ON gold(ingredient, pt)"),
+    ):
+        if con.execute(
+            "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [tbl]
+        ).fetchone()[0]:
+            con.execute(idx_sql)
     # 리액션 PT 영문→한글 병기 사전 (선택). MedDRA 한국어판 조인 산출물.
     if REACTION_KOR_SOURCE and Path(REACTION_KOR_SOURCE).exists():
         try:
@@ -320,6 +353,11 @@ def _clean(v):
 def _rows_to_signals(cur) -> list[Signal]:
     cols = [d[0] for d in cur.description]
     return [Signal(**{c: _clean(v) for c, v in zip(cols, r)}) for r in cur.fetchall()]
+
+
+def _qlabel(q: int) -> str:
+    """선형 분기 인덱스(quarter_index 의 역함수) → '2016Q2' 표기."""
+    return f"{q // 4}Q{q % 4 + 1}"
 
 
 # ---------------------------------------------------------------------------
@@ -494,6 +532,54 @@ def _require(cur, name: str) -> None:
         "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [name]
     ).fetchone()[0]:
         raise HTTPException(status_code=503, detail=f"{name} not loaded")
+
+
+@app.get("/timeline/pair", response_model=SignalTimeline)
+def timeline_pair(
+    ingredient: str = Query(..., description="성분명"),
+    pt: str = Query(..., description="이상반응(PT)"),
+) -> SignalTimeline:
+    """성분×PT 의 분기별 추이 + 최초 게이트 통과 시점 + (gold 양성이면) FDA 조치 대비 리드타임.
+
+    게이트는 /top·/signals 와 동일(a>=3, ic025>0). trend 는 마지막 최대 4개 분기점의 a
+    증감 부호(점 2개 미만이면 null). lead_quarters = action_q - first_q — 게이트를 한 번도
+    못 넘었거나 gold 양성이 아니면 null(그 자체로 '탐지 못함'이 아니라 '리드타임 계산 불가').
+    panel_all.parquet 은 분기별이 아니라 연 1회(매년 Q1) 체크포인트라, first_q·lead_quarters 는
+    최대 3분기 오차를 가질 수 있다.
+    """
+    cur = _cur()
+    _require(cur, "panel")
+    rows = cur.execute(
+        "SELECT Q, a, ic025 FROM panel WHERE ingredient = ? AND pt = ? ORDER BY Q", [ingredient, pt]
+    ).fetchall()
+    if not rows:
+        raise HTTPException(status_code=404, detail="pair not found")
+    series = [QuarterPoint(q=q, quarter_label=_qlabel(q), a=a, ic025=_clean(ic))
+              for q, a, ic in rows]
+    gated_q = [p.q for p in series if p.a >= 3 and p.ic025 is not None and p.ic025 > 0]
+    first_q = gated_q[0] if gated_q else None
+    trend = None
+    tail = series[-4:]
+    if len(tail) >= 2:
+        delta = tail[-1].a - tail[0].a
+        trend = "increasing" if delta > 0 else "decreasing" if delta < 0 else "flat"
+    lead_quarters = None
+    if first_q is not None and cur.execute(
+        "SELECT count(*) FROM information_schema.tables WHERE table_name = 'gold'"
+    ).fetchone()[0]:
+        action = cur.execute(
+            # gold.ingredient/pt 는 scoring.keys.canonical() 로 소문자 정규화돼 있다
+            # (panel/signals 는 MedDRA 원표기 그대로라 pt 대소문자가 다를 수 있음) — 대소문자 무시 비교.
+            "SELECT action_q FROM gold WHERE lower(ingredient) = lower(?) AND lower(pt) = lower(?) LIMIT 1",
+            [ingredient, pt],
+        ).fetchone()
+        if action is not None:
+            lead_quarters = action[0] - first_q
+    return SignalTimeline(
+        series=series, first_q=first_q,
+        first_quarter_label=_qlabel(first_q) if first_q is not None else None,
+        trend=trend, lead_quarters=lead_quarters,
+    )
 
 
 @app.get("/drug/{ingredient:path}/profile", response_model=DrugProfile)
