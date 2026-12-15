@@ -1,0 +1,147 @@
+"""인용 검증 — 기획서 §2-⑤ / §6. LLM 이 아니라 코드가 강제한다.
+
+보고서(SignalDossier)의 모든 Citation(tool, field, value) 가 실제로 그 툴의 ToolOutput.data
+(또는 sources) 에 존재하는 값인지 대조한다. 하나라도 없으면 환각 → 실패 → 보고서 재생성.
+
+또 섹션 본문(body)에 적힌 숫자는 전부 그 섹션의 cited[] 값과 맞아야 한다 — 인용을 빼먹거나,
+맞는 인용을 달고 본문엔 다른 숫자를 쓰는 경우도 위반이다.
+
+핵심 규칙: '근거 없는 수치/PMID 는 보고서에 못 들어간다.'
+"""
+
+from __future__ import annotations
+
+import re
+
+from agent.schemas.report import Section, SignalDossier
+from agent.schemas.tool_output import ToolOutput
+
+
+def _values_of(out: ToolOutput) -> dict[str, set[str]]:
+    """한 툴 출력에서 (field -> 허용 값 집합). 전부 문자열화해서 비교.
+
+    중첩 값은 LLM 이 쓰는 여러 경로 표기로 모두 등록한다 — 예: hits[0].year 의 2007 은
+      "hits"(최상위), "hits[0].year"(정확 경로), "hits.year"(인덱스 생략), "year"(말단 키)
+    어느 field 로 인용해도 통과. 값은 반드시 그 툴 출력에 실재해야 한다는 규칙은 그대로.
+    """
+    allowed: dict[str, set[str]] = {}
+    if out.status == "success" and out.data:
+        for k, v in out.data.items():
+            _index(v, top=k, path=k, loose=k, leaf=k, allowed=allowed)
+    # sources 의 ref 도 인용 가능(PMID, effective_time 등)
+    src_vals = {_norm(s.ref) for s in out.sources}
+    for s in out.sources:
+        # "PMID:123" 에서 123 도 매칭되게
+        if ":" in s.ref:
+            src_vals.add(_norm(s.ref.split(":", 1)[1]))
+    allowed["__sources__"] = src_vals
+    return allowed
+
+
+def _index(v, *, top: str, path: str, loose: str, leaf: str,
+           allowed: dict[str, set[str]]) -> None:
+    if isinstance(v, dict):
+        for k, x in v.items():
+            _index(x, top=top, path=f"{path}.{k}", loose=f"{loose}.{k}", leaf=k, allowed=allowed)
+    elif isinstance(v, (list, tuple)):
+        for i, x in enumerate(v):
+            _index(x, top=top, path=f"{path}[{i}]", loose=loose, leaf=leaf, allowed=allowed)
+    else:
+        # None 은 "null" 로 인용 가능(값이 비어 있다는 사실 자체가 툴 출력에 있음)
+        n = "null" if v is None else _norm(v)
+        for key in {top, path, loose, leaf}:
+            allowed.setdefault(key, set()).add(n)
+
+
+def _norm(v) -> str:
+    """값 표기 흔들림 흡수 — 비교 양쪽이 타입이 달라도(한쪽 float, 한쪽 str) 같게.
+
+    0.84 == '0.84' == 0.840,  True == 'True' == 'true',  88.0 == '88.0' == 88.
+    """
+    if isinstance(v, bool):
+        return str(v).lower()
+    if isinstance(v, str):
+        # 숫자 문자열이면 숫자로, 불리언 문자열이면 소문자로 — 타입 교차 비교 대응
+        s = v.strip()
+        low = s.lower()
+        if low in ("true", "false"):
+            return low
+        if low in ("null", "none"):
+            return "null"
+        try:
+            return _norm(float(s)) if ("." in s or "e" in low) else str(int(s))
+        except ValueError:
+            return s
+    if isinstance(v, float):
+        if v.is_integer():
+            return str(int(v))
+        return ("%.6f" % v).rstrip("0").rstrip(".")
+    return str(v).strip()
+
+
+# 본문 속 숫자 토큰. 영문자·숫자·밑줄에 붙은 숫자(IC025, 2006Q1, v6)는 식별자로 보고 제외한다.
+_NUM = re.compile(r"(?<![A-Za-z0-9_.])[-−]?\d+(?:[.,]\d+)*(?![A-Za-z0-9_])")
+
+
+# 인용 없이 써도 되는 숫자 — 판정 기준값("IC025가 0을 넘는")처럼 툴 값이 아닌 상수.
+_FREE_NUMBERS = {"0", "1"}
+
+
+def numbers_in(text: str) -> set[str]:
+    """본문에 적힌 수치들을 정규화해서 돌려준다. 1,234 → 1234, −1.1 → -1.1."""
+    out = set()
+    for m in _NUM.findall(text or ""):
+        tok = m.replace("−", "-").replace(",", "")
+        out.add(_norm(tok))
+    return out
+
+
+def _cited_numbers(cited) -> set[str]:
+    """인용 값에서 나올 수 있는 숫자 표기 — 값 자체 + 문자열 값 안의 숫자(2006Q1 → 2006, 1)."""
+    out = set()
+    for c in cited:
+        out.add(_norm(c.value))
+        out |= {_norm(t) for t in re.findall(r"\d+(?:\.\d+)?", str(c.value))}
+    return out
+
+
+def check_section(name: str, sec: Section, allowed: dict[str, dict[str, set[str]]]) -> list[str]:
+    """섹션 하나 검증. ① 인용 값이 툴 출력에 실재 ② 본문 숫자가 전부 그 섹션 인용에 있음."""
+    v: list[str] = []
+    for c in sec.cited:
+        tool_vals = allowed.get(c.tool)
+        if tool_vals is None:
+            v.append(f"[{c.tool}] 출력 자체가 없음 — 인용 {c.field}={c.value}")
+            continue
+        want = _norm(c.value)
+        if want in tool_vals.get(c.field, set()) or want in tool_vals.get("__sources__", set()):
+            continue
+        v.append(f"[{c.tool}.{c.field}] 보고서 값 '{c.value}' 가 툴 출력에 없음")
+    # 인용 없이 본문에만 쓴 숫자 = 근거 없는 주장 (인용은 맞게 달고 본문에 다른 값을 쓴 경우 포함)
+    uncited = numbers_in(sec.body) - _cited_numbers(sec.cited) - _FREE_NUMBERS
+    for n in sorted(uncited):
+        v.append(f"[{name}] 본문 수치 '{n}' 에 대응하는 인용이 없음")
+    return v
+
+
+SECTIONS = ("signal_summary", "temporal_trend", "comparison_context",
+            "case_characteristics", "known_and_literature", "assessment")
+
+
+def build_allowed(tool_outputs: dict[str, ToolOutput]) -> dict[str, dict[str, set[str]]]:
+    return {name: _values_of(out) for name, out in tool_outputs.items()}
+
+
+def verify(dossier: SignalDossier, tool_outputs: dict[str, ToolOutput]) -> list[str]:
+    """위반 목록을 돌려준다(빈 리스트 = 통과). 통합에서 비면 emit, 아니면 재생성."""
+    allowed = build_allowed(tool_outputs)
+    violations: list[str] = []
+    for name in SECTIONS:
+        violations += check_section(name, getattr(dossier, name), allowed)
+    # verdict_reason 은 인용 칸이 없으므로, 보고서 어딘가에 인용된 숫자만 쓸 수 있다
+    all_cited = set()
+    for name in SECTIONS:
+        all_cited |= _cited_numbers(getattr(dossier, name).cited)
+    for n in sorted(numbers_in(dossier.verdict_reason) - all_cited - _FREE_NUMBERS):
+        violations.append(f"[verdict_reason] 본문 수치 '{n}' 에 대응하는 인용이 없음")
+    return violations
