@@ -134,3 +134,81 @@ def test_nested_path_citations_accepted_but_fake_values_rejected():
     assert verify(d, outs) == []
     d.temporal_trend.cited.append(Citation(tool="search_europepmc", field="year", value="2099"))
     assert len(verify(d, outs)) == 1
+
+
+def _gado():
+    from agent.graph import workflow as wf
+    ing, pt = "gadodiamide", "Nephrogenic systemic fibrosis"
+    outs = _outs(ing, pt)
+    return wf, ing, pt, outs, wf._draft_mock(ing, pt, outs, "INVESTIGATE", "")
+
+
+def test_uncited_number_in_body_is_rejected():
+    _, _, _, outs, d = _gado()
+    d.signal_summary.body += " 전체 99999건."                  # 인용 없이 본문에만 쓴 숫자
+    assert any("99999" in v for v in verify(d, outs))
+
+
+def test_body_number_differs_from_correct_citation_is_rejected():
+    _, _, _, outs, d = _gado()
+    real = d.signal_summary.cited[1].value                     # ic025 실제 값
+    d.signal_summary.body = d.signal_summary.body.replace(f"IC025 {real}", "IC025 9.99")
+    assert any("9.99" in v for v in verify(d, outs))
+
+
+def test_strip_drops_fabricated_claim_and_verdict():
+    wf, ing, pt, outs, _ = _gado()
+
+    def always_bad(i, p, o, route, reason):
+        d = wf._draft_mock(i, p, o, route, reason)
+        d.signal_summary.body = "공동보고 99999건."
+        d.signal_summary.cited = [Citation(tool="signal_detail", field="a", value="99999")]
+        return d
+
+    d = run_dossier(ing, pt, draft_fn=always_bad)
+    assert "99999" not in d.signal_summary.body                # 지어낸 주장은 본문에서도 제거
+    assert d.verdict == "insufficient_evidence"                 # 판정도 무효
+    assert verify(d, outs) == []
+
+
+def test_llm_prompt_includes_tool_caveats(monkeypatch):
+    import agent.draft_llm as dl
+    from agent.schemas.tool_output import ToolOutput
+    seen = {}
+
+    class FakeMessages:
+        def create(self, **kw):
+            seen["prompt"] = kw["messages"][0]["content"]
+            raise RuntimeError("stop")
+
+    class FakeClient:
+        messages = FakeMessages()
+
+    monkeypatch.setattr(dl.anthropic, "Anthropic", lambda: FakeClient())
+    outs = {"case_features": ToolOutput(tool="case_features", status="success",
+                                        data={"solo_case_count": 3},
+                                        caveats=["solo_case_count is ingredient-wide, not per PT"])}
+    with pytest.raises(RuntimeError):
+        dl.make_llm_draft("m")("x", "y", outs, "INVESTIGATE", "")
+    assert "ingredient-wide, not per PT" in seen["prompt"]
+
+
+def test_redraft_receives_violation_feedback():
+    from agent.graph import workflow as wf
+    got = []
+
+    def draft(ing, pt, outs, route, reason, feedback=None):
+        got.append(feedback)
+        d = wf._draft_mock(ing, pt, outs, route, reason)
+        if feedback is None:
+            d.signal_summary.body += " 99999건."
+        return d
+
+    run_dossier("gadodiamide", "Nephrogenic systemic fibrosis", draft_fn=draft)
+    assert got[0] is None and any("99999" in v for v in got[1])
+
+
+def test_null_field_citable_as_null():
+    _, _, _, outs, d = _gado()
+    d.case_characteristics.cited.append(Citation(tool="case_features", field="rechal_frac", value="null"))
+    assert verify(d, outs) == []

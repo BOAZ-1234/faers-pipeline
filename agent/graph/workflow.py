@@ -16,12 +16,13 @@ draft_fn 기본값은 결정적 Mock 작성기, 실 LLM 은 agent.draft_llm.make
 from __future__ import annotations
 
 import functools
+import inspect
 from typing import Callable, Optional, TypedDict
 
 from langgraph.graph import END, StateGraph
 
 from agent import tracing
-from agent.evaluation.verify_citations import verify
+from agent.evaluation.verify_citations import SECTIONS, build_allowed, check_section, verify
 from agent.graph.routing import needs_external, route_signal
 from agent.schemas.report import Citation, Section, SignalDossier
 from agent.schemas.tool_output import ToolOutput
@@ -91,8 +92,13 @@ def _collect_external(st: State) -> State:
 
 
 def _make_draft(draft_fn: Callable):
+    # 재생성 때 직전 위반 목록을 넘긴다 — draft_fn 이 feedback 인자를 받을 때만(Mock·테스트용 fn 호환)
+    takes_feedback = "feedback" in inspect.signature(draft_fn).parameters
+
     def _draft(st: State) -> State:
-        d = draft_fn(st["ingredient"], st["pt"], st["outs"], st["route"], st["reason"])
+        args = (st["ingredient"], st["pt"], st["outs"], st["route"], st["reason"])
+        prev = st.get("violations") or []
+        d = draft_fn(*args, feedback=prev) if (takes_feedback and prev) else draft_fn(*args)
         return {"dossier": d, "attempts": st.get("attempts", 0) + 1}
     return _draft
 
@@ -272,17 +278,27 @@ def _skip_dossier(ingredient: str, pt: str, reason: str) -> SignalDossier:
     )
 
 
+_UNVERIFIED = "자료 부족 (근거 검증 실패로 내용 제외)"
+
+
 def _strip_unverified(dossier: SignalDossier, outs) -> SignalDossier:
-    # 최후수단: 검증 실패한 인용을 지우고 body 에 '자료 부족' 표기. (데모용 단순 버전)
-    for sec in (dossier.signal_summary, dossier.temporal_trend, dossier.comparison_context,
-                dossier.case_characteristics, dossier.known_and_literature, dossier.assessment):
-        bad = verify(SignalDossier(**{**dossier.model_dump(),
-                     "signal_summary": sec, "temporal_trend": Section(body=""),
-                     "comparison_context": Section(body=""), "case_characteristics": Section(body=""),
-                     "known_and_literature": Section(body=""), "assessment": Section(body="")}), outs)
-        if bad:
-            sec.cited = []
-            sec.body += " (일부 근거 미검증 → 자료 부족)"
+    """최후수단: 검증 실패한 섹션은 본문까지 통째로 '자료 부족'으로 바꾼다.
+
+    인용만 지우고 본문을 남기면 근거 없는 주장이 그대로 사용자에게 간다(그리고 인용이
+    비어 verify 가 통과해 버린다). 한 섹션이라도 버려지면 그 내용을 근거로 했을 수 있는
+    종합 평가·판정도 무효로 돌린다.
+    """
+    allowed = build_allowed(outs)
+    dropped = []
+    for name in SECTIONS:
+        if check_section(name, getattr(dossier, name), allowed):
+            setattr(dossier, name, Section(body=_UNVERIFIED))
+            dropped.append(name)
+    if dropped:
+        reason = "근거 검증 실패 항목이 있어 판정 보류: " + ", ".join(dropped)
+        dossier.assessment = Section(body=reason)
+        dossier.verdict = "insufficient_evidence"
+        dossier.verdict_reason = reason
     return dossier
 
 

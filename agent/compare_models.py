@@ -41,8 +41,8 @@ def run_one(model: str, ing: str, pt: str) -> dict:
     attempts: list[list[str]] = []   # 회차별 인용검증 위반 (최종본은 strip 으로 가려지므로 원본을 잰다)
     usages = []
 
-    def draft(i, p, outs, route, reason):
-        d = raw(i, p, outs, route, reason)
+    def draft(i, p, outs, route, reason, feedback=None):
+        d = raw(i, p, outs, route, reason, feedback=feedback)
         attempts.append(verify(d, outs))
         usages.append(getattr(d, "_usage", None))
         return d
