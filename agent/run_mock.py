@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from agent.evaluation.verify_citations import verify
-from agent.graph.workflow import TOOLS, run_dossier
+from agent.graph.workflow import collect_all, run_dossier
 
 CASES = [
     ("gadodiamide", "Nephrogenic systemic fibrosis"),  # 강한 신규 후보(리드타임)
@@ -21,7 +21,7 @@ CASES = [
 def main() -> None:
     for ing, pt in CASES:
         d = run_dossier(ing, pt)
-        outs = {n: f(ing, pt) for n, f in TOOLS.items()}
+        outs = collect_all(ing, pt)
         viol = verify(d, outs)
         print("=" * 70)
         print(f"{ing} × {pt}")

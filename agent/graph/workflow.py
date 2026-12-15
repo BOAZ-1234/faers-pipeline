@@ -42,7 +42,8 @@ TOOLS: dict[str, Callable[[str, str], ToolOutput]] = {
 }
 
 INTERNAL = ("compare_context", "case_features", "signal_timeline", "comedication")
-EXTERNAL = ("check_fda_label", "search_europepmc", "check_combination")
+EXTERNAL = ("check_fda_label", "search_europepmc")
+MAX_COMEDS = 5  # check_combination 에 넘길 병용약 수(상위 N)
 MAX_DRAFTS = 2  # 최초 1회 + 재생성 1회
 
 
@@ -89,8 +90,33 @@ def _collect_internal(st: State) -> State:
     return {"outs": {**st["outs"], **_call_tools(INTERNAL, st["ingredient"], st["pt"])}}
 
 
+def comed_set(ingredient: str, outs: dict[str, ToolOutput]) -> list[str]:
+    """대상 성분 + ⑧ comedication 상위 병용약 = check_combination 입력 집합. 병용약 자료가 없으면 []."""
+    co = outs.get("comedication")
+    if not co or co.status != "success":
+        return []
+    comeds = [c["ingredient"] for c in (co.data or {}).get("top_comeds", [])[:MAX_COMEDS]]
+    return [ingredient, *comeds] if comeds else []
+
+
+def collect_all(ingredient: str, pt: str) -> dict[str, ToolOutput]:
+    """그래프가 INVESTIGATE+외부 경로에서 모으는 것과 같은 툴 출력 세트 (스크립트·테스트용)."""
+    outs = {n: f(ingredient, pt) for n, f in TOOLS.items() if n != "check_combination"}
+    ings = comed_set(ingredient, outs)
+    if ings:
+        outs["check_combination"] = TOOLS["check_combination"](ings)
+    return outs
+
+
 def _collect_external(st: State) -> State:
-    return {"outs": {**st["outs"], **_call_tools(EXTERNAL, st["ingredient"], st["pt"])}}
+    outs = {**st["outs"], **_call_tools(EXTERNAL, st["ingredient"], st["pt"])}
+    ings = comed_set(st["ingredient"], outs)
+    if ings:  # 성분 집합 입력 툴 — (ingredient, pt) 시그니처가 아니라 따로 호출
+        with tracing.span("tool:check_combination", input={"ingredients": ings}) as sp:
+            out = TOOLS["check_combination"](ings)
+            sp.update(output=out.model_dump(mode="json"))
+        outs["check_combination"] = out
+    return {"outs": outs}
 
 
 def _make_draft(draft_fn: Callable):

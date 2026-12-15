@@ -13,13 +13,14 @@ import pytest
 
 from agent.evaluation.verify_citations import verify
 from agent.graph.routing import route_signal
-from agent.graph.workflow import TOOLS, run_dossier
+from agent.graph.workflow import TOOLS, collect_all, run_dossier
 from agent.schemas.report import Citation, Section, SignalDossier
 from agent.tools import mock
 
 
 def _outs(ing, pt):
-    return {n: f(ing, pt) for n, f in TOOLS.items()}
+    """그래프가 모으는 것과 같은 툴 출력 세트 (check_combination 은 성분 집합 입력)."""
+    return collect_all(ing, pt)
 
 
 def test_strong_novel_signal_routes_investigate_and_verifies():
@@ -221,21 +222,27 @@ def test_rxnorm_source_type_and_combination_tools():
     with pytest.raises(ValidationError):
         Source(type="not_a_type", ref="x")           # 허용값 외에는 여전히 거부
     ing, pt = "gadodiamide", "Nephrogenic systemic fibrosis"
-    cc = mock.check_combination(ing, pt)
+    cc = mock.check_combination(["gadodiamide", "epoetin alfa"])
     assert cc.status == "success" and cc.sources[0].type == "rxnorm"
     assert cc.sources[0].ref.startswith("rxcui=")
     assert mock.comedication(ing, pt).sources[0].type == "internal"
+    assert mock.check_combination(["epoetin alfa", "GADODIAMIDE"]).status == "success"   # 순서·대소문자 무관
+    assert mock.check_combination(["foo", "bar"]).status == "no_data"
 
 
 def test_combination_values_citable_and_in_flow():
     from agent.graph import workflow as wf
     ing, pt = "gadodiamide", "Nephrogenic systemic fibrosis"
-    outs = _outs(ing, pt)
-    assert "comedication" in outs and "check_combination" in outs
+    outs = {n: f(ing, pt) for n, f in TOOLS.items() if n != "check_combination"}
+    outs["check_combination"] = mock.check_combination([ing, "epoetin alfa"])
     d = wf._draft_mock(ing, pt, outs, "INVESTIGATE", "")
     d.known_and_literature.cited += [
         Citation(tool="check_combination", field="is_licensed_combination", value="false"),
         Citation(tool="check_combination", field="rxcui", value="mock-0002"),
     ]
     assert verify(d, outs) == []
-    assert verify(run_dossier(ing, pt), outs) == []   # 전체 그래프도 새 툴 포함해 통과
+    # 그래프: comedication 의 상위 병용약으로 집합을 만들어 check_combination 을 부른다
+    from agent.graph.workflow import build_graph
+    final = build_graph().invoke({"ingredient": ing, "pt": pt})
+    assert final["outs"]["check_combination"].status == "success"
+    assert verify(final["dossier"], final["outs"]) == []
