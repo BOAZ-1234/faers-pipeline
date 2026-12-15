@@ -39,6 +39,8 @@ FILES: dict[str, str] = {
     "coreport_clusters.json": "inputs/coreport_clusters.json",
     # 개별 신고 목록(/cases). build_case_list.py 산출물.
     "case_list.parquet": "inputs/case_list.parquet",
+    # 병용약 집계(/comeds). build_comeds.py 산출물(상위 N 신호).
+    "comeds.parquet": "inputs/comeds.parquet",
 }
 
 

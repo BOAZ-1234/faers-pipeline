@@ -20,6 +20,7 @@ _NO_DATA = {
     "pair not found": "순위표에 없는 쌍: {target}",
     "pair below gate": "신호 기준(a>=3, ic025>0) 미달이라 개별 신고 목록을 만들지 않은 쌍: {target}",
     "no kr product": "식약처 허가 제품 사전에 없는 성분: {target}",
+    "comeds unavailable": "병용약 사전집계에 없는 쌍(상위 N 신호 밖이거나 병용약이 없음): {target}",
 }
 
 
