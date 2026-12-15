@@ -37,10 +37,12 @@ TOOLS: dict[str, Callable[[str, str], ToolOutput]] = {
     "signal_timeline": mock.signal_timeline,
     "check_fda_label": mock.check_fda_label,
     "search_europepmc": mock.search_europepmc,
+    "comedication": mock.comedication,
+    "check_combination": mock.check_combination,
 }
 
-INTERNAL = ("compare_context", "case_features", "signal_timeline")
-EXTERNAL = ("check_fda_label", "search_europepmc")
+INTERNAL = ("compare_context", "case_features", "signal_timeline", "comedication")
+EXTERNAL = ("check_fda_label", "search_europepmc", "check_combination")
 MAX_DRAFTS = 2  # 최초 1회 + 재생성 1회
 
 

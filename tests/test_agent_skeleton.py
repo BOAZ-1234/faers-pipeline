@@ -212,3 +212,30 @@ def test_null_field_citable_as_null():
     _, _, _, outs, d = _gado()
     d.case_characteristics.cited.append(Citation(tool="case_features", field="rechal_frac", value="null"))
     assert verify(d, outs) == []
+
+
+def test_rxnorm_source_type_and_combination_tools():
+    from pydantic import ValidationError
+    from agent.schemas.tool_output import Source
+    assert Source(type="rxnorm", ref="rxcui=123").type == "rxnorm"
+    with pytest.raises(ValidationError):
+        Source(type="not_a_type", ref="x")           # 허용값 외에는 여전히 거부
+    ing, pt = "gadodiamide", "Nephrogenic systemic fibrosis"
+    cc = mock.check_combination(ing, pt)
+    assert cc.status == "success" and cc.sources[0].type == "rxnorm"
+    assert cc.sources[0].ref.startswith("rxcui=")
+    assert mock.comedication(ing, pt).sources[0].type == "internal"
+
+
+def test_combination_values_citable_and_in_flow():
+    from agent.graph import workflow as wf
+    ing, pt = "gadodiamide", "Nephrogenic systemic fibrosis"
+    outs = _outs(ing, pt)
+    assert "comedication" in outs and "check_combination" in outs
+    d = wf._draft_mock(ing, pt, outs, "INVESTIGATE", "")
+    d.known_and_literature.cited += [
+        Citation(tool="check_combination", field="is_licensed_combination", value="false"),
+        Citation(tool="check_combination", field="rxcui", value="mock-0002"),
+    ]
+    assert verify(d, outs) == []
+    assert verify(run_dossier(ing, pt), outs) == []   # 전체 그래프도 새 툴 포함해 통과

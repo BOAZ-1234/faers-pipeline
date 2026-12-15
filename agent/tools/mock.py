@@ -37,6 +37,10 @@ _FIXTURES: dict[tuple[str, str], dict] = {
         "check_fda_label": {"on_label": True, "effective_time": "20180101",
                             "indication": "pain, fever", "pharm_class": "Analgesic"},
         "search_europepmc": {"hits": [{"pmid": "11111111", "title": "APAP and GI symptoms", "year": 2019}]},
+        "comedication": {"top_comeds": [{"ingredient": "ibuprofen", "n_cases": 310, "frac": 0.2},
+                                        {"ingredient": "codeine", "n_cases": 150, "frac": 0.1}]},
+        "check_combination": {"is_licensed_combination": True, "rxcui": "mock-0001",
+                              "combination": ["acetaminophen", "codeine"]},
     },
     ("gadodiamide", "Nephrogenic systemic fibrosis"): {
         "signal_detail": {"a": 240, "a_plus_b": 1500, "a_plus_c": 300, "n": 1_700_000,
@@ -53,6 +57,9 @@ _FIXTURES: dict[tuple[str, str], dict] = {
         "search_europepmc": {"hits": [
             {"pmid": "17409311", "title": "Gadolinium and NSF", "year": 2007},
             {"pmid": "18461316", "title": "NSF risk with gadodiamide", "year": 2008}]},
+        "comedication": {"top_comeds": [{"ingredient": "epoetin alfa", "n_cases": 40, "frac": 0.17}]},
+        "check_combination": {"is_licensed_combination": False, "rxcui": "mock-0002",
+                              "combination": ["gadodiamide", "epoetin alfa"]},
     },
     # 약한 신호(게이트 미달) — 라우팅이 조기 종료하는지 보는 용도
     ("weakdrug", "Headache"): {
@@ -74,6 +81,8 @@ def _lookup(tool: str, ingredient: str, pt: str) -> ToolOutput:
         sources = [Source(type="openfda_label", ref=f"effective_time={data.get('effective_time')}")]
     elif tool == "search_europepmc":
         sources = [Source(type="europepmc", ref=f"PMID:{h['pmid']}") for h in data.get("hits", [])]
+    elif tool == "check_combination":
+        sources = [Source(type="rxnorm", ref=f"rxcui={data.get('rxcui')}")]
     elif tool == "drug_profile":
         sources = [Source(type="kfda", ref=f"entity_id={ingredient}")]
     else:
@@ -92,3 +101,5 @@ def case_features(ingredient: str, pt: str) -> ToolOutput:    return _lookup("ca
 def signal_timeline(ingredient: str, pt: str) -> ToolOutput:  return _lookup("signal_timeline", ingredient, pt)
 def check_fda_label(ingredient: str, pt: str) -> ToolOutput:  return _lookup("check_fda_label", ingredient, pt)
 def search_europepmc(ingredient: str, pt: str) -> ToolOutput: return _lookup("search_europepmc", ingredient, pt)
+def comedication(ingredient: str, pt: str) -> ToolOutput:     return _lookup("comedication", ingredient, pt)  # ⑧ internal
+def check_combination(ingredient: str, pt: str) -> ToolOutput: return _lookup("check_combination", ingredient, pt)  # ⑤ rxnorm
