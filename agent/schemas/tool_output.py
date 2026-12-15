@@ -15,11 +15,15 @@ from pydantic import BaseModel, ConfigDict, model_serializer, model_validator
 
 
 class Source(BaseModel):
-    """근거 출처. 인용 검증이 이 ref 로 원본을 되찾는다."""
+    """근거 출처. 인용 검증이 이 ref 로 원본을 되찾는다.
+
+    ref 포맷(type 별): internal "run_id=... / entity_id=...", openfda_label "effective_time=...",
+    europepmc "PMID:<id>", kfda "entity_id=...", rxnorm "rxcui=<id>" (check_combination).
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    type: Literal["internal", "openfda_label", "europepmc", "kfda"]
+    type: Literal["internal", "openfda_label", "europepmc", "kfda", "rxnorm"]
     ref: str
 
 
