@@ -56,6 +56,8 @@ v5 C2(이전·frozen 보관)는 `.../serving/scoring_v2/dt=20261125/fct_signal_s
 | `FAERS_RESOLUTION_SOURCE` | `serving/data/resolution_merged.csv,serving/data/kfda_product_ingredient.csv` | 약명→성분 해소 사전. 콤마로 여러 파일(영문 + 식약처 한글) |
 | `FAERS_REACTION_KOR_SOURCE` | `serving/data/reaction_kor.csv` | MedDRA PT 영문→한글 사전(라이선스). 없으면 PT 영문 폴백 |
 | `FAERS_COREPORT_SOURCE` | `serving/data/coreport_clusters.json` | 공동보고 성분 그룹화 JSON (`/coreport`) |
+| `FAERS_KFDA_SOURCE` | `serving/data/kfda_product_ingredient.csv` | 식약처 제품명→성분 (`/drug/{ingredient}/profile`) |
+| `FAERS_CASE_LIST_SOURCE` | `serving/data/case_list.parquet` | 개별 신고 목록 (`/cases`) |
 | `FAERS_S3_BUCKET` / `FAERS_S3_PREFIX` | `boaz-…-an` / `serving` | `sync_data.py`가 받아올 버킷·프리픽스 |
 | `FAERS_S3_REGION` | `ap-northeast-2` | S3 소스일 때 DuckDB 리전 |
 
@@ -67,6 +69,9 @@ v5 C2(이전·frozen 보관)는 `.../serving/scoring_v2/dt=20261125/fct_signal_s
 | GET | `/stats` | 행수·성분수·PT수·소스 |
 | GET | `/signals/{ingredient}` | 한 성분의 PT별 신호 (정렬·필터) |
 | GET | `/pair?ingredient=&pt=` | 성분×PT 단일 쌍 |
+| GET | `/pt/context?ingredient=&pt=` | 같은 PT가 보고된 전체 성분 속에서 이 성분의 순위(건수·ic025) |
+| GET | `/cases?ingredient=&pt=&limit=` | 개별 신고 목록(최근 접수 순, ≤100). 신호 기준(a≥3, ic025>0) 통과 쌍만 |
+| GET | `/drug/{ingredient}/profile` | 성분의 한국 허가 제품명(식약처) |
 | GET | `/top` | 전체 상위 신호 (기본 `min_a=3`) |
 | GET | `/resolve?q=` | 약물명(성분·영문 브랜드·**한글 제품명**) → 순위표에 실재하는 성분 해소 |
 | GET | `/i18n/reactions` | 리액션 PT 영문(소문자)→한글 맵 (순위목록 PT 병기용). MedDRA 29.0 조인 91,082행(커버리지 99.9%). 사전 없으면 `{}`(영문 폴백) |
@@ -125,6 +130,16 @@ curl "localhost:8000/pair?ingredient=gadodiamide&pt=Nephrogenic%20systemic%20fib
 curl "localhost:8000/top?min_ic025=0&order=ic025&limit=20"   # MHRA 게이트(ic025>0) 상위
 ```
 
+### 개별 신고 목록 (`/cases`)
+
+`build_case_list.py`가 EC2에서 dbt 중간 표(`int_signal_*`)로 미리 뽑아 둔 `case_list.parquet`을 조회한다.
+세는 기준이 순위표와 같아 `total_cases`는 `a`와 같다(다르면 파일을 만들지 않고 멈춘다).
+```bash
+python serving/build_case_list.py --db contracts/dbt/dev.duckdb --check   # 표본 200쌍 비교
+python serving/build_case_list.py --db contracts/dbt/dev.duckdb           # 전체 생성
+```
+`outcomes`: DE 사망 · LT 생명위협 · HO 입원 · DS 장애 · CA 선천기형 · RI 처치필요 · OT 기타.
+
 ## S3 업로드 현황
 
 버킷 `s3://boaz-1234-825494477740-ap-northeast-2-an/` (`--profile faers`, 버전관리 ON):
@@ -137,10 +152,11 @@ serving/
   inputs/kfda_product_ingredient.csv  # 식약처 한글제품명→영문성분 (한글 검색)
   inputs/reaction_kor.csv             # MedDRA 29.0 영문PT→한글 사전 (★라이선스: 사설 전용, 재배포 금지)
   inputs/coreport_clusters.json       # 공동보고 성분 그룹화 (/coreport)
+  inputs/case_list.parquet            # 개별 신고 목록 (/cases, 379MB·83만 쌍·2,626만 행, 2026-12-13)
   inputs/panel_all.parquet            # 에이전트 2번 signal_timeline 원천 (158MB, 서빙 런타임엔 불필요)
   inputs/{raw_name_entity_map,candidate_merged}.csv   # dbt 재현용 입력
 ```
-서빙 런타임이 쓰는 건 `scoring_v6_loga/…parquet` + `inputs/`의 `resolution_merged`·`kfda_product_ingredient`·`reaction_kor`·`coreport_clusters` 4개뿐이며, `sync_data.py`가 이들을 `serving/data/`로 내려받는다.
+서빙 런타임이 쓰는 건 `scoring_v6_loga/…parquet` + `inputs/`의 `resolution_merged`·`kfda_product_ingredient`·`reaction_kor`·`coreport_clusters`·`case_list` 5개뿐이며, `sync_data.py`가 이들을 `serving/data/`로 내려받는다.
 `reaction_kor.csv`는 MedDRA(MSSO) 파생물 → **git 커밋·공개 금지**(그래서 `serving/data/`·`inputs/`의 데이터는 `.gitignore`의 `data/`·`*.csv`로 제외). 구독자 사설 버킷·사설 캐시에서만 사용.
 **v6 = 공식(현행) 순위표.** 서빙·대시보드는 v6를 쓰고 v5는 비교·복구용으로만 둔다.
 log(a) 홀드아웃 최종 확정(깨끗한 1회)·EC2 full 재채점 공식수치는 아래 백테스트 문서의 TODO 참조.

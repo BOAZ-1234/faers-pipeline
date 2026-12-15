@@ -51,6 +51,11 @@ REACTION_KOR_SOURCE = os.environ.get("FAERS_REACTION_KOR_SOURCE", DEFAULT_RX_KOR
 DEFAULT_COREPORT = str(DATA_DIR / "coreport_clusters.json")
 COREPORT_SOURCE = os.environ.get("FAERS_COREPORT_SOURCE", DEFAULT_COREPORT)
 
+# 식약처 제품명→성분 사전만 따로(에이전트 ⑥). resolution 은 영문 표기와 섞여 한국 제품만 고를 수 없다.
+KFDA_SOURCE = os.environ.get("FAERS_KFDA_SOURCE", str(DATA_DIR / "kfda_product_ingredient.csv"))
+# 개별 신고 목록(에이전트 ⑦). build_case_list.py 산출물 — 커서 메모리에 올리지 않고 파일에서 바로 읽는다.
+CASE_LIST_SOURCE = os.environ.get("FAERS_CASE_LIST_SOURCE", str(DATA_DIR / "case_list.parquet"))
+
 # 정렬 허용 컬럼 (화이트리스트 — 문자열 포맷 주입 방지)
 ORDERABLE = {
     "ic025": "ic025",
@@ -151,7 +156,42 @@ class Signal(BaseModel):
     strong_miss: Optional[int] = None
     death_frac: Optional[float] = None
     dechal_frac: Optional[float] = None
+    rechal_frac: Optional[float] = None  # v6 순위표엔 없음(None). 컬럼이 추가되면 그대로 나간다.
     recency: Optional[float] = None
+
+
+class PtContext(BaseModel):
+    n_drugs: int
+    n_signal_drugs: int
+    rank: int
+    pct: float
+    rank_ic025: int
+
+
+class CaseRow(BaseModel):
+    caseid: str
+    report_dt: Optional[str]          # FDA 접수일
+    event_q: Optional[str]            # 이상반응 발생 분기(미기재 많음)
+    age: Optional[float]              # 세
+    sex: Optional[str]
+    country: Optional[str]            # 발생국, 없으면 보고국
+    role: str                         # 이 성분의 역할 PS/SS
+    outcomes: list[str]               # DE·LT·HO·DS·CA·RI·OT
+    other_suspects: list[str]         # 같은 신고의 다른 의심약 (최대 20개)
+    n_other_suspects: int
+    comeds: list[str]                 # 병용약(role C) (최대 20개)
+    n_comeds: int
+
+
+class CaseList(BaseModel):
+    total_cases: int
+    cases: list[CaseRow]
+
+
+class DrugProfile(BaseModel):
+    ingredient: str
+    kr_products: list[str]
+    n_kr_products: int
 
 
 class Stats(BaseModel):
@@ -171,8 +211,9 @@ async def lifespan(app: FastAPI):
     # S3 소스면 httpfs + aws 로드 후 credential_chain secret 생성.
     # 자격증명은 AWS 기본 체인(env → 프로파일 → EC2 인스턴스 Role)에서 가져오므로
     # EC2(faers-ec2-role)에서 띄우면 키 주입 없이 프라이빗 버킷을 읽는다.
-    need_s3 = SOURCE.startswith("s3://") or bool(
-        RESOLUTION_SOURCE and RESOLUTION_SOURCE.startswith("s3://")
+    need_s3 = any(
+        s and s.startswith("s3://")
+        for s in (SOURCE, RESOLUTION_SOURCE, KFDA_SOURCE, CASE_LIST_SOURCE)
     )
     if need_s3:
         region = os.environ.get("FAERS_S3_REGION", "ap-northeast-2")
@@ -209,6 +250,26 @@ async def lifespan(app: FastAPI):
                 print(f"[resolve] 사전 적재 실패({src}): {exc}")
         if made:
             con.execute("CREATE INDEX idx_raw ON resolution(raw_drug_name)")
+    # 에이전트 ⑥⑦ 원천 (선택). 파일이 없으면 해당 API만 503.
+    for name, src, ddl in (
+        ("kfda", KFDA_SOURCE,
+         # 사전은 염 이름과 성분명을 같이 적는다(노바스크 = 'Amlodipine Besylate|Amlodipine').
+         # 그대로 세면 단일제가 복합제로 보이므로, 목록 안 다른 성분명으로 시작하는 염 이름은 빼고 센다.
+         # brand = 함량·괄호 앞까지의 이름(노바스크정5밀리그람(…) → 노바스크정).
+         "CREATE TABLE kfda AS WITH p AS ("
+         "  SELECT DISTINCT trim(raw_drug_name) AS product, list_distinct(list_transform("
+         "    string_split(resolved_ingredient_set, '|'), lambda x: lower(trim(x)))) AS ings "
+         "  FROM read_csv_auto('{src}', header=true, all_varchar=true)) "
+         "SELECT product, coalesce(nullif(trim(regexp_extract(product, '^[^0-9(]+')), ''), product) AS brand, "
+         "  unnest(ings) AS ing, len(list_filter(ings, lambda x: "
+         "    len(list_filter(ings, lambda y: starts_with(x, y || ' '))) = 0)) AS n_ing FROM p"),
+        ("case_list", CASE_LIST_SOURCE,
+         "CREATE VIEW case_list AS SELECT * FROM read_parquet('{src}')"),
+    ):
+        try:
+            con.execute(ddl.format(src=src.replace("'", "''")))
+        except duckdb.Error as exc:
+            print(f"[{name}] 적재 실패({src}): {type(exc).__name__}")
     # 리액션 PT 영문→한글 병기 사전 (선택). MedDRA 한국어판 조인 산출물.
     if REACTION_KOR_SOURCE and Path(REACTION_KOR_SOURCE).exists():
         try:
@@ -400,6 +461,87 @@ def pair(
     if not out:
         raise HTTPException(status_code=404, detail="pair not found")
     return out[0]
+
+
+@app.get("/pt/context", response_model=PtContext)
+def pt_context(
+    ingredient: str = Query(..., description="성분명"),
+    pt: str = Query(..., description="이상반응(PT)"),
+) -> PtContext:
+    """같은 PT 가 보고된 전체 성분 속에서 이 성분의 위치.
+
+    목록을 내려주고 클라이언트가 세면 limit(500)에 잘려 성분 수가 틀리므로 여기서 센다.
+    """
+    cur = _cur()
+    row = cur.execute(
+        "WITH t AS (SELECT a, ic025 FROM signals WHERE ingredient = ? AND pt = ? LIMIT 1) "
+        "SELECT count(*), "
+        "  count(*) FILTER (WHERE s.a >= 3 AND s.ic025 > 0), "
+        "  count(*) FILTER (WHERE s.a > t.a) + 1, "
+        "  count(*) FILTER (WHERE s.ic025 > t.ic025) + 1 "
+        "FROM signals s, t WHERE s.pt = ?",
+        [ingredient, pt, pt],
+    ).fetchone()
+    n_drugs, n_signal, rank, rank_ic025 = row
+    if not n_drugs:
+        raise HTTPException(status_code=404, detail="pair not found")
+    return PtContext(n_drugs=n_drugs, n_signal_drugs=n_signal, rank=rank,
+                     pct=round(rank / n_drugs * 100, 2), rank_ic025=rank_ic025)
+
+
+def _require(cur, name: str) -> None:
+    if not cur.execute(
+        "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [name]
+    ).fetchone()[0]:
+        raise HTTPException(status_code=503, detail=f"{name} not loaded")
+
+
+@app.get("/drug/{ingredient:path}/profile", response_model=DrugProfile)
+def drug_profile(ingredient: str, limit: int = Query(5, ge=1, le=50)) -> DrugProfile:
+    """성분의 한국 허가 제품명.
+
+    판매량 자료가 없어 '대표'는 규칙으로 고른다: 단일성분 → 수출용 아님 → 허가 품목(함량·제형)이 많은 순.
+    함량만 다른 제품은 한 이름으로 묶는다. n_kr_products 는 묶기 전 전체 품목 수.
+    """
+    cur = _cur()
+    _require(cur, "kfda")
+    total = cur.execute(
+        "SELECT count(DISTINCT product) FROM kfda WHERE ing = lower(?)", [ingredient]).fetchone()[0]
+    if not total:
+        raise HTTPException(status_code=404, detail="no kr product")
+    rows = cur.execute(
+        "SELECT brand FROM kfda WHERE ing = lower(?) GROUP BY brand "
+        "ORDER BY min(n_ing) > 1, bool_and(contains(product, '수출용')), "
+        "  count(DISTINCT product) DESC, length(brand), brand LIMIT ?",
+        [ingredient, limit],
+    ).fetchall()
+    return DrugProfile(ingredient=ingredient, kr_products=[r[0] for r in rows], n_kr_products=total)
+
+
+@app.get("/cases", response_model=CaseList)
+def cases(
+    ingredient: str = Query(..., description="성분명"),
+    pt: str = Query(..., description="이상반응(PT)"),
+    limit: int = Query(100, ge=1, le=100),
+) -> CaseList:
+    """성분×PT 의 개별 신고(최근 접수 순, 최대 100건). total_cases = 순위표의 a."""
+    cur = _cur()
+    _require(cur, "case_list")
+    cur.execute(
+        "SELECT * FROM case_list WHERE ingredient = ? AND pt = ? "
+        "ORDER BY report_dt DESC NULLS LAST, caseid DESC LIMIT ?", [ingredient, pt, limit])
+    cols = [d[0] for d in cur.description]
+    rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+    if not rows:
+        gated = cur.execute(
+            "SELECT a >= 3 AND ic025 > 0 FROM signals WHERE ingredient = ? AND pt = ? LIMIT 1",
+            [ingredient, pt]).fetchone()
+        if gated is None:
+            raise HTTPException(status_code=404, detail="pair not found")
+        if gated[0]:  # 통과한 쌍인데 목록에 없음 = 순위표만 새로 받고 목록은 옛것
+            raise HTTPException(status_code=503, detail="case_list out of date")
+        raise HTTPException(status_code=404, detail="pair below gate")
+    return CaseList(total_cases=rows[0]["total_cases"], cases=[CaseRow(**r) for r in rows])
 
 
 @app.get("/top", response_model=list[Signal])

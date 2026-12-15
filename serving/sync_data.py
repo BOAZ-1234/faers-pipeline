@@ -37,6 +37,8 @@ FILES: dict[str, str] = {
     "reaction_kor.csv": "inputs/reaction_kor.csv",
     # 공동보고 성분 그룹화 클러스터(/coreport 표시 레이어).
     "coreport_clusters.json": "inputs/coreport_clusters.json",
+    # 개별 신고 목록(/cases). build_case_list.py 산출물.
+    "case_list.parquet": "inputs/case_list.parquet",
 }
 
 
