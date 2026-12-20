@@ -16,18 +16,19 @@ from agent.schemas.tool_output import ToolOutput
 
 Route = Literal["SKIP", "WEAK", "INVESTIGATE"]
 
-# 실제 이상반응이 아닌 행정/사용오류 PT (기획서 §2-①). 소문자 부분일치.
-_NON_AE_PT = (
-    "off label use", "off-label use", "drug use", "product use issue",
-    "intentional product misuse", "accidental exposure", "medication error",
+# 실제 이상반응이 아닌 행정/사용오류 PT (기획서 §2-①). **PT 이름 전체가 일치할 때만** 제외한다.
+# 부분 문자열로 거르면 "Drug use disorder" 같은 실제 이상반응까지 빠진다(PR#88 리뷰).
+_NON_AE_PT = frozenset({
+    "off label use", "product use issue", "product use in unapproved indication",
+    "intentional product misuse", "accidental exposure to product", "medication error",
     "drug ineffective", "no adverse event",
-)
+})
 
 
 def route_signal(detail: ToolOutput, pt: str) -> tuple[Route, str]:
     """signal_detail 봉투 + PT 를 보고 경로를 정한다. 사유 문자열도 돌려준다."""
-    pt_low = pt.strip().lower()
-    if any(k in pt_low for k in _NON_AE_PT):
+    pt_low = " ".join(pt.strip().lower().replace("-", " ").split())
+    if pt_low in _NON_AE_PT:
         return "SKIP", f"실제 이상반응이 아닌 항목(행정/사용오류): {pt}"
 
     # 통계 자체를 못 가져왔으면 평가 불가 → SKIP 로 처리(외부 조회 낭비 방지)

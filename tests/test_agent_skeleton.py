@@ -246,3 +246,70 @@ def test_combination_values_citable_and_in_flow():
     final = build_graph().invoke({"ingredient": ing, "pt": pt})
     assert final["outs"]["check_combination"].status == "success"
     assert verify(final["dossier"], final["outs"]) == []
+
+
+# ---- PR#88 이수연 리뷰 5건 -------------------------------------------------
+def test_review1_fabricated_number_in_verdict_reason_is_caught_and_stripped():
+    wf, ing, pt, outs, d = _gado()
+    d.verdict_reason = "사망 7777건으로 추가 검토 필요."
+    assert any("verdict_reason" in v and "7777" in v for v in verify(d, outs))
+
+    def bad_reason(i, p, o, route, reason):
+        x = wf._draft_mock(i, p, o, route, reason)
+        x.verdict_reason = "사망 7777건으로 추가 검토 필요."
+        return x
+
+    out = run_dossier(ing, pt, draft_fn=bad_reason)
+    assert "7777" not in out.verdict_reason
+    assert out.verdict == "insufficient_evidence"
+
+
+@pytest.mark.parametrize("pt,expect", [
+    ("Drug use disorder", "INVESTIGATE"),       # 실제 이상반응 — 부분일치로 빠지면 안 됨
+    ("Medication error related death", "INVESTIGATE"),
+    ("Off label use", "SKIP"),
+    ("Off-label use", "SKIP"),
+    ("  OFF LABEL USE ", "SKIP"),
+])
+def test_review2_skip_requires_exact_pt_match(pt, expect):
+    detail = mock.signal_detail("gadodiamide", "Nephrogenic systemic fibrosis")  # 유효 신호 통계
+    assert route_signal(detail, pt)[0] == expect
+
+
+@pytest.mark.parametrize("body,ok", [
+    ("IC025가 0을 넘는 신호다.", True),            # 비교 문맥 기준값 → 허용
+    ("게이트(a ≥ 3)를 통과했다.", True),
+    ("사망 1건이 보고됐다.", False),               # 실제 값처럼 쓴 1 → 인용 필요
+    ("보고건수 순위 1위다.", False),
+    ("사망 0건.", False),
+    ("death=1 이다.", False),                       # '=' 는 값 단언
+])
+def test_review3_zero_one_exempt_only_as_threshold(body, ok):
+    _, _, _, outs, d = _gado()
+    d.assessment.body = body
+    assert (verify(d, outs) == []) is ok
+
+
+def test_review4_missing_values_render_as_insufficient_not_none():
+    from agent.graph import workflow as wf
+    ing, pt = "weakdrug", "Headache"
+    d = wf._draft_mock(ing, pt, collect_all(ing, pt), "WEAK", "")
+    for name in ("signal_summary", "temporal_trend", "comparison_context", "case_characteristics"):
+        assert "None" not in getattr(d, name).body, name
+    assert "자료 부족" in d.signal_summary.body                # ror 없음
+
+
+def test_review5_zero_value_is_cited_not_dropped():
+    from agent.graph import workflow as wf
+    from agent.schemas.tool_output import ToolOutput
+    ing, pt = "gadodiamide", "Nephrogenic systemic fibrosis"
+    outs = collect_all(ing, pt)
+    outs["compare_context"] = ToolOutput(tool="compare_context", status="success",
+                                         data={"n_drugs": 0, "rank": 0}, sources=outs["compare_context"].sources)
+    outs["signal_timeline"] = ToolOutput(tool="signal_timeline", status="success",
+                                         data={"first_q": "2006Q1", "trend": "flat", "lead_quarters": 0},
+                                         sources=outs["signal_timeline"].sources)
+    d = wf._draft_mock(ing, pt, outs, "INVESTIGATE", "")
+    assert {c.field for c in d.comparison_context.cited} == {"n_drugs", "rank"}
+    assert "lead_quarters" in {c.field for c in d.temporal_trend.cited}
+    assert verify(d, outs) == []

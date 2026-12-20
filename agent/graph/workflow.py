@@ -22,7 +22,8 @@ from typing import Callable, Optional, TypedDict
 from langgraph.graph import END, StateGraph
 
 from agent import tracing
-from agent.evaluation.verify_citations import SECTIONS, build_allowed, check_section, verify
+from agent.evaluation.verify_citations import (SECTIONS, build_allowed, check_section,
+                                               check_verdict_reason, verify)
 from agent.graph.routing import needs_external, route_signal
 from agent.schemas.report import Citation, Section, SignalDossier
 from agent.schemas.tool_output import ToolOutput
@@ -225,6 +226,16 @@ def run_dossier(ingredient: str, pt: str,
 # 결정적 Mock 작성기 — LLM 자리. 툴 출력 값을 그대로 떠서 6항목을 채운다.
 # (그래서 인용이 항상 올바름 → verify 통과. 2주차에 LLM 으로 교체.)
 # --------------------------------------------------------------------------
+def _show(v, unit: str = "") -> str:
+    """값이 없으면 'None' 대신 '자료 부족'. 0 은 정상 값이므로 그대로 쓴다."""
+    return "자료 부족" if v is None else f"{v}{unit}"
+
+
+def _cites(tool: str, data: dict, *fields: str) -> list[Citation]:
+    """값이 있는(None 이 아닌) 필드만 인용. 0 도 인용한다."""
+    return [_cite(tool, f, data[f]) for f in fields if data.get(f) is not None]
+
+
 def _draft_mock(ingredient: str, pt: str, outs: dict[str, ToolOutput],
                 route: str, reason: str) -> SignalDossier:
     sd = _d(outs.get("signal_detail", _empty()))
@@ -235,33 +246,23 @@ def _draft_mock(ingredient: str, pt: str, outs: dict[str, ToolOutput],
     pm = outs.get("search_europepmc")
 
     summary = Section(
-        body=f"{ingredient} × {pt}: 공동보고 {sd.get('a')}건, IC025 {sd.get('ic025')}, ROR {sd.get('ror')}.",
-        cited=[_cite("signal_detail", "a", sd.get("a")),
-               _cite("signal_detail", "ic025", sd.get("ic025"))]
-              + ([_cite("signal_detail", "ror", sd.get("ror"))] if sd.get("ror") is not None else []),
+        body=f"{ingredient} × {pt}: 공동보고 {_show(sd.get('a'), '건')}, IC025 {_show(sd.get('ic025'))}, "
+             f"ROR {_show(sd.get('ror'))}.",
+        cited=_cites("signal_detail", sd, "a", "ic025", "ror"),
     )
     lead = tl.get("lead_quarters")
     trend = Section(
-        body=f"최초 포착 {tl.get('first_q')}, 추세 {tl.get('trend')}."
-             + (f" FDA 조치보다 {lead}분기 먼저 포착(리드타임)." if lead else ""),
-        cited=[c for c in [
-            _cite("signal_timeline", "first_q", tl.get("first_q")) if tl.get("first_q") else None,
-            _cite("signal_timeline", "lead_quarters", lead) if lead else None,
-        ] if c],
+        body=f"최초 포착 {_show(tl.get('first_q'))}, 추세 {_show(tl.get('trend'))}."
+             + (f" FDA 조치보다 {lead}분기 먼저 포착(리드타임)." if lead is not None else ""),
+        cited=_cites("signal_timeline", tl, "first_q", "lead_quarters"),
     )
     comp = Section(
-        body=f"이 PT 는 {cc.get('n_drugs')}개 성분에 보고됨. 보고건수 순위 {cc.get('rank')}위.",
-        cited=[c for c in [
-            _cite("compare_context", "n_drugs", cc.get("n_drugs")) if cc.get("n_drugs") else None,
-            _cite("compare_context", "rank", cc.get("rank")) if cc.get("rank") else None,
-        ] if c],
+        body=f"이 PT 는 {_show(cc.get('n_drugs'), '개')} 성분에 보고됨. 보고건수 순위 {_show(cc.get('rank'), '위')}.",
+        cited=_cites("compare_context", cc, "n_drugs", "rank"),
     )
     case = Section(
-        body=f"사망분율 {cf.get('death_frac')}, dechal {cf.get('dechal_frac')} (집계; 개별 인과 아님).",
-        cited=[c for c in [
-            _cite("case_features", "death_frac", cf.get("death_frac")) if cf.get("death_frac") is not None else None,
-            _cite("case_features", "dechal_frac", cf.get("dechal_frac")) if cf.get("dechal_frac") is not None else None,
-        ] if c],
+        body=f"사망분율 {_show(cf.get('death_frac'))}, dechal {_show(cf.get('dechal_frac'))} (집계; 개별 인과 아님).",
+        cited=_cites("case_features", cf, "death_frac", "dechal_frac"),
     )
     known_cites = []
     if lb:
@@ -322,6 +323,9 @@ def _strip_unverified(dossier: SignalDossier, outs) -> SignalDossier:
         if check_section(name, getattr(dossier, name), allowed):
             setattr(dossier, name, Section(body=_UNVERIFIED))
             dropped.append(name)
+    # 판정 문구에만 근거 없는 숫자가 있어도 무효 — 섹션이 다 정상이어도 그대로 나가면 안 된다(PR#88 리뷰)
+    if check_verdict_reason(dossier):
+        dropped.append("verdict_reason")
     if dropped:
         reason = "근거 검증 실패 항목이 있어 판정 보류: " + ", ".join(dropped)
         dossier.assessment = Section(body=reason)

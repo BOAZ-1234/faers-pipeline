@@ -83,17 +83,35 @@ def _norm(v) -> str:
 _NUM = re.compile(r"(?<![A-Za-z0-9_.])[-−]?\d+(?:[.,]\d+)*(?![A-Za-z0-9_])")
 
 
-# 인용 없이 써도 되는 숫자 — 판정 기준값("IC025가 0을 넘는")처럼 툴 값이 아닌 상수.
-_FREE_NUMBERS = {"0", "1"}
+# 인용 없이 써도 되는 숫자 — **비교 문맥의 판정 기준값만** 허용한다("IC025가 0을 넘는", "a ≥ 3").
+# 예전엔 0·1을 문맥 없이 통째로 면제해서 "사망 1건", "순위 1위" 같은 실제 값이 검증을 빠져나갔다(PR#88 리뷰).
+_THRESHOLDS = {"0", "1", "3"}          # ic025>0, a>=3 게이트 등의 기준값
+_CMP_BEFORE = re.compile(r"(>=?|<=?|≥|≤)\s*$")   # "=" 는 값 단언이라 제외
+_CMP_AFTER = re.compile(r"^\s*(을|를|보다|이|가)?\s*(넘|초과|이상|이하|미만|over|above|below|or more)")
+
+
+def _num_tokens(text: str):
+    """본문 숫자 토큰 (정규화 값, 시작, 끝). 1,234 → 1234, −1.1 → -1.1."""
+    for m in _NUM.finditer(text or ""):
+        yield _norm(m.group(0).replace("−", "-").replace(",", "")), m.start(), m.end()
 
 
 def numbers_in(text: str) -> set[str]:
-    """본문에 적힌 수치들을 정규화해서 돌려준다. 1,234 → 1234, −1.1 → -1.1."""
-    out = set()
-    for m in _NUM.findall(text or ""):
-        tok = m.replace("−", "-").replace(",", "")
-        out.add(_norm(tok))
-    return out
+    """본문에 적힌 수치들(정규화)."""
+    return {n for n, _, _ in _num_tokens(text)}
+
+
+def _is_threshold(text: str, n: str, start: int, end: int) -> bool:
+    if n not in _THRESHOLDS:
+        return False
+    return bool(_CMP_BEFORE.search(text[max(0, start - 4):start])
+                or _CMP_AFTER.match(text[end:end + 12]))
+
+
+def uncited_numbers(text: str, cited: set[str]) -> list[str]:
+    """본문 숫자 중 인용에 없고, 비교 문맥의 기준값도 아닌 것."""
+    return sorted({n for n, a, b in _num_tokens(text)
+                   if n not in cited and not _is_threshold(text, n, a, b)})
 
 
 def _cited_numbers(cited) -> set[str]:
@@ -103,6 +121,7 @@ def _cited_numbers(cited) -> set[str]:
         out.add(_norm(c.value))
         out |= {_norm(t) for t in re.findall(r"\d+(?:\.\d+)?", str(c.value))}
     return out
+
 
 
 def check_section(name: str, sec: Section, allowed: dict[str, dict[str, set[str]]]) -> list[str]:
@@ -118,8 +137,7 @@ def check_section(name: str, sec: Section, allowed: dict[str, dict[str, set[str]
             continue
         v.append(f"[{c.tool}.{c.field}] 보고서 값 '{c.value}' 가 툴 출력에 없음")
     # 인용 없이 본문에만 쓴 숫자 = 근거 없는 주장 (인용은 맞게 달고 본문에 다른 값을 쓴 경우 포함)
-    uncited = numbers_in(sec.body) - _cited_numbers(sec.cited) - _FREE_NUMBERS
-    for n in sorted(uncited):
+    for n in uncited_numbers(sec.body, _cited_numbers(sec.cited)):
         v.append(f"[{name}] 본문 수치 '{n}' 에 대응하는 인용이 없음")
     return v
 
@@ -132,16 +150,20 @@ def build_allowed(tool_outputs: dict[str, ToolOutput]) -> dict[str, dict[str, se
     return {name: _values_of(out) for name, out in tool_outputs.items()}
 
 
+def check_verdict_reason(dossier: SignalDossier) -> list[str]:
+    """판정 문구는 인용 칸이 없으므로, 보고서 섹션 어딘가에 인용된 숫자만 쓸 수 있다."""
+    all_cited: set[str] = set()
+    for name in SECTIONS:
+        all_cited |= _cited_numbers(getattr(dossier, name).cited)
+    return [f"[verdict_reason] 본문 수치 '{n}' 에 대응하는 인용이 없음"
+            for n in uncited_numbers(dossier.verdict_reason, all_cited)]
+
+
 def verify(dossier: SignalDossier, tool_outputs: dict[str, ToolOutput]) -> list[str]:
     """위반 목록을 돌려준다(빈 리스트 = 통과). 통합에서 비면 emit, 아니면 재생성."""
     allowed = build_allowed(tool_outputs)
     violations: list[str] = []
     for name in SECTIONS:
         violations += check_section(name, getattr(dossier, name), allowed)
-    # verdict_reason 은 인용 칸이 없으므로, 보고서 어딘가에 인용된 숫자만 쓸 수 있다
-    all_cited = set()
-    for name in SECTIONS:
-        all_cited |= _cited_numbers(getattr(dossier, name).cited)
-    for n in sorted(numbers_in(dossier.verdict_reason) - all_cited - _FREE_NUMBERS):
-        violations.append(f"[verdict_reason] 본문 수치 '{n}' 에 대응하는 인용이 없음")
+    violations += check_verdict_reason(dossier)
     return violations
