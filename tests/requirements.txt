@@ -1,0 +1,9 @@
+# -*- coding: utf-8 -*-
+# 테스트 실행용 (CI와 로컬 공통): pip install -r tests/requirements.txt
+-r ../agent/requirements.txt
+-r ../serving/requirements.txt
+pytest>=8
+pandas>=2.2
+numpy>=1.26
+rapidfuzz>=3
+pyspark==3.5.1   # 서버(faers-work)와 같은 버전. Java 17 필요
