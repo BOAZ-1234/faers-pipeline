@@ -117,6 +117,12 @@ def test_works_without_raw_columns(tmp_path):
     assert s["status"] == "ok" and "age" not in s["drift_scores"]
 
 
+def test_column_empty_in_both_quarters_is_reported(tmp_path):
+    # 원본과 하나도 이어지지 않으면 두 분기 다 빈 값이 된다 — 조용히 ok로 넘어가면 안 된다
+    s = dr.compare(reports(1).assign(age=np.nan), reports(2).assign(age=np.nan), tmp_path)
+    assert s["status"] == "warn" and names(s, "warn") == {"age"}
+
+
 @pytest.mark.parametrize("cur, name", [
     (reports(2, n=1500), "n_reports"),                       # 일부만 적재
     (reports(2, unresolved=0.20), "unresolved_frac"),        # 정규화 실패

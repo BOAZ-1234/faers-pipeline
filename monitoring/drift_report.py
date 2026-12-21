@@ -59,6 +59,8 @@ def basic_checks(ref: pd.DataFrame, cur: pd.DataFrame) -> list[dict]:
         r, c = ref[col].isna().mean(), cur[col].isna().mean()
         if c == 1 and r < 1:
             add("fail", col, f"{col} 값이 전부 비어 있습니다. 원본 열 이름이 바뀌었을 수 있습니다.")
+        elif c == 1 and r == 1:
+            add("warn", col, f"{col} 값이 두 분기 모두 비어 있어 비교하지 못했습니다.")
         elif c - r >= NULL_WARN:
             add("warn", col, f"{col} 빈 값이 {r:.0%} → {c:.0%}로 늘었습니다.")
     for col, label in LISTS.items():
