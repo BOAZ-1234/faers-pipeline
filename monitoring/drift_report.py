@@ -27,9 +27,10 @@ NUMERIC = ["n_drugs", "n_reactions", "unresolved_frac", "age"]
 CATEGORICAL = ["sex", "country", "is_serious", "is_death"]
 LISTS = {"ingredients": "의심약 성분", "reactions": "부작용"}
 
-# 기준값. 실제 분기들로 재 보고 조정한다(README의 '기준값' 참고).
+# 기준값. 2024Q1~2026Q2의 이어진 분기 9쌍으로 정했다(README의 '기준값' 참고).
 DRIFT = 0.1                  # evidently 분포 거리. 0이면 같은 분포
-COUNT_WARN, COUNT_FAIL = 0.3, 0.5          # 신고 수 변화 비율 (fail은 줄었을 때만)
+DRIFT_BY_COLUMN = {"ingredients": 0.2}     # 성분은 평소에도 분기마다 0.13~0.17 바뀐다
+COUNT_WARN, COUNT_FAIL = 0.2, 0.5          # 신고 수 변화 비율 (fail은 줄었을 때만). 평소 ±12% 이내
 UNRESOLVED_WARN, UNRESOLVED_FAIL = 0.03, 0.10   # 성분을 못 찾은 약물 비율의 증가폭
 NULL_WARN = 0.10             # 빈 값 비율의 증가폭
 NEW_NAME_MIN = 50            # 이전 분기에 없던 이름은 이 건수부터 알린다
@@ -130,8 +131,10 @@ def compare(ref: pd.DataFrame, cur: pd.DataFrame, out_dir: Path) -> dict:
     checks = basic_checks(ref, cur)
     scores = distribution_scores(ref, cur, out_dir / "report.html")
     seen = {c["name"] for c in checks}
-    checks += [{"level": "warn", "name": col, "message": f"{LISTS.get(col, col)} 분포가 바뀌었습니다 (거리 {s}, 기준 {DRIFT})."}
-               for col, s in scores.items() if s >= DRIFT and col not in seen]
+    limits = {col: DRIFT_BY_COLUMN.get(col, DRIFT) for col in scores}
+    checks += [{"level": "warn", "name": col,
+                "message": f"{LISTS.get(col, col)} 분포가 평소보다 크게 바뀌었습니다 (거리 {s}, 기준 {limits[col]})."}
+               for col, s in scores.items() if s >= limits[col] and col not in seen]
     summary = {
         "status": max((c["level"] for c in checks), key=LEVELS.index, default="ok"),
         "reference": {"quarter": str(ref["quarter"].iloc[0]), "n_reports": len(ref)},

@@ -102,6 +102,15 @@ def test_shifted_distribution_warns(tmp_path):
     assert {x["name"] for x in m["changed"][:2]} == {"Covid-19", "Headache"}
 
 
+def test_ingredient_threshold_is_looser(tmp_path, monkeypatch):
+    # 실데이터에서 성분은 평소에도 0.17까지 바뀐다 → 0.1로 보면 매 분기 경고가 뜬다
+    scores = {"ingredients": 0.17, "reactions": 0.09, "n_drugs": 0.05}
+    monkeypatch.setattr(dr, "distribution_scores", lambda *a: scores)
+    assert dr.compare(reports(1), reports(2), tmp_path)["status"] == "ok"
+    scores.update(ingredients=0.21, reactions=0.11)
+    assert names(dr.compare(reports(1), reports(2), tmp_path), "warn") == {"ingredients", "reactions"}
+
+
 def test_works_without_raw_columns(tmp_path):
     drop = ["age", "sex", "country", "is_serious", "is_death"]
     s = dr.compare(reports(1).drop(columns=drop), reports(2).drop(columns=drop), tmp_path)
