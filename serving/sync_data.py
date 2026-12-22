@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -42,13 +43,37 @@ FILES: dict[str, str] = {
 }
 
 
+# 분기 파이프라인(pipeline/release.py)이 "지금 쓸 파일"을 적어 두는 곳. 있으면 위 FILES 의 자리보다 우선한다.
+CURRENT = "current.json"
+
+
+def load_current() -> dict | None:
+    """S3 의 current.json. 아직 없으면 {}, 읽지 못했으면(권한·네트워크) None."""
+    r = subprocess.run(["aws", "s3", "cp", f"s3://{BUCKET}/{PREFIX}/{CURRENT}", "-"], capture_output=True,
+                       text=True, encoding="utf-8")
+    if r.returncode == 0:
+        return json.loads(r.stdout)
+    if any(s in r.stderr for s in ("404", "does not exist", "NoSuchKey")):
+        return {}
+    print(r.stderr.strip(), file=sys.stderr)
+    return None
+
+
 def main() -> int:
     force = "--force" in sys.argv[1:]
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    current = load_current()
+    if current is None:
+        print("current.json 을 읽지 못해 멈춥니다. AWS 자격증명을 확인하라.", file=sys.stderr)
+        return 1
+    # 캐시에 있는 파일을 어느 S3 자리에서 받았는지. 묶음이 바뀌면 그 파일만 다시 받는다.
+    seen_path = DATA_DIR / ".synced.json"
+    seen = json.loads(seen_path.read_text(encoding="utf-8")) if seen_path.exists() else dict(FILES)
     ok, skipped, failed = 0, 0, 0
-    for name, key in FILES.items():
+    for name, default_key in FILES.items():
+        key = current.get("files", {}).get(name, default_key)
         dst = DATA_DIR / name
-        if dst.exists() and not force:
+        if dst.exists() and not force and seen.get(name) == key:
             print(f"  skip  {name} (이미 있음)")
             skipped += 1
             continue
@@ -57,6 +82,8 @@ def main() -> int:
         r = subprocess.run(["aws", "s3", "cp", uri, str(dst)])
         if r.returncode == 0:
             ok += 1
+            seen[name] = key
+            seen_path.write_text(json.dumps(seen, indent=2), encoding="utf-8")
         else:
             print(f"  FAIL  {name} (returncode={r.returncode})", file=sys.stderr)
             failed += 1
@@ -64,6 +91,10 @@ def main() -> int:
     if failed:
         print("실패가 있으면 AWS_PROFILE(또는 EC2 Role) 자격증명을 확인하라.", file=sys.stderr)
         return 1
+    if current:  # 전부 받은 뒤에만 남긴다 — agent/config.py 가 순위표 버전 표기에 쓴다
+        (DATA_DIR / CURRENT).write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
+    else:
+        (DATA_DIR / CURRENT).unlink(missing_ok=True)
     return 0
 
 

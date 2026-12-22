@@ -34,6 +34,9 @@ uvicorn serving.app:app --host 0.0.0.0 --port 8000
 `resolution_merged.csv`+`kfda_product_ingredient.csv`(약명해소), `reaction_kor.csv`(MedDRA 한글, 라이선스),
 `coreport_clusters.json`(공동보고 그룹). S3 레이아웃·업로드 위치는 아래 "S3" 절 참고.
 
+분기 파이프라인([`dags/`](../dags/README.md))이 새 묶음을 올리면 S3의 `serving/current.json`이 바뀐다. `sync_data.py`는 이 파일을 먼저 보고
+**바뀐 파일만** 다시 받으므로, 새 분기가 나오면 `sync_data.py`를 한 번 더 돌리고 서버를 재시작하면 된다.
+
 **부팅 때마다 S3에서 직접 읽고 싶으면**(캐시 없이) 각 env에 `s3://...`를 주면 DuckDB `aws` 확장의
 credential_chain으로 직접 읽는다(단 매 기동 다운로드):
 

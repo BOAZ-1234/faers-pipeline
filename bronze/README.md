@@ -23,6 +23,7 @@
   # OUTC(결과 코드, stage_a_raw.faers_outc) — 2026-11-17 적재: 55분기(2012Q4~2026Q2) 15,178,513행, 원본 zip과 분기별 일치
   python loaders/load_faers_master.py --types OUTC --zip-dir data/faers_load --chunk-size 200000
   ```
+- **2026Q3부터는 분기 DAG([`dags/`](../dags/README.md))이 적재한다.** 손으로 돌려야 하면 그 분기 zip 하나만 든 폴더를 `--zip-dir`로 준다. 파일 이름은 `faers_ascii_2026Q3.zip`처럼 분기의 Q를 대문자로 맞춘다(`load_manifest`가 파일 이름으로 중복을 막는다).
 - `loaders/` 밖에서 `spark_session.py`나 `pipeline_common.py`를 쓰려면 경로를 먼저 잡는다:
   ```python
   import sys, os

@@ -1,0 +1,21 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Effect": "Allow",
+     "Action": ["ec2:StartInstances", "ec2:StopInstances", "ssm:SendCommand"],
+     "Resource": "arn:aws:ec2:ap-northeast-2:825494477740:instance/i-09ea3552c292bd78c"},
+    {"Effect": "Allow",
+     "Action": "ssm:SendCommand",
+     "Resource": "arn:aws:ssm:ap-northeast-2::document/AWS-RunShellScript"},
+    {"Effect": "Allow",
+     "Action": ["ec2:DescribeInstances", "ssm:DescribeInstanceInformation", "ssm:DescribeSessions",
+                "ssm:GetCommandInvocation"],
+     "Resource": "*"},
+    {"Effect": "Allow",
+     "Action": "s3:GetObject",
+     "Resource": "arn:aws:s3:::boaz-1234-825494477740-ap-northeast-2-an/serving/current.json"},
+    {"Effect": "Allow",
+     "Action": "s3:ListBucket",
+     "Resource": "arn:aws:s3:::boaz-1234-825494477740-ap-northeast-2-an"}
+  ]
+}
