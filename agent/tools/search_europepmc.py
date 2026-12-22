@@ -26,7 +26,7 @@ class Article(BaseModel):
 
 class EuropePmc(BaseModel):
     hit_count: int                  # 전체 매칭 수(반환 건수가 아님)
-    articles: list[Article]
+    hits: list[Article]
 
 
 def _caveats() -> list[str]:
@@ -74,6 +74,6 @@ def search_europepmc(ingredient: str, pt: str, client: Optional[httpx.Client] = 
     if not articles:
         return no_data(tool, f"Europe PMC 에서 MEDLINE 문헌 없음: {ingredient} + {pt}")
 
-    data = EuropePmc(hit_count=int(hit_count), articles=articles)
+    data = EuropePmc(hit_count=int(hit_count), hits=articles)
     sources = [Source(type="europepmc", ref=f"PMID:{a.pmid}") for a in articles]
     return success(tool, data, sources, _caveats())

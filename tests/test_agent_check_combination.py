@@ -14,7 +14,7 @@ from agent.tools.check_combination import check_combination
 
 # 이름 → ingredient rxcui
 _RXCUI = {"acetaminophen": "161", "codeine": "2670", "epoetin alfa": "105694",
-          "gadodiamide": "92109"}
+          "gadodiamide": "92109", "ibuprofen": "5640", "caffeine": "1886"}
 
 
 def _handler(brands_concepts, *, fail_brands=False, unknown=()):
@@ -44,6 +44,35 @@ def test_licensed_combination_found():
     assert set(out.data["combination"]) == {"acetaminophen", "codeine"}
     assert out.sources == [{"type": "rxnorm", "ref": "rxcui=214012"}] or \
         [s.model_dump() for s in out.sources] == [{"type": "rxnorm", "ref": "rxcui=214012"}]
+
+
+def _rxnav(products):
+    """요청한 성분을 전부 담은 제품만 돌려주는 가짜 RxNav. products = {제품 rxcui: 성분 이름들}."""
+    def h(r):
+        if r.url.path.endswith("/rxcui.json"):
+            rx = _RXCUI.get(r.url.params["name"])
+            return httpx.Response(200, json={"idGroup": {"rxnormId": [rx]} if rx else {}})
+        want = set(r.url.params["ingredientids"].split())
+        found = [{"rxcui": k, "name": k} for k, v in products.items() if want <= {_RXCUI[i] for i in v}]
+        return httpx.Response(200, json={"brandGroup": {"conceptProperties": found} if found else {}})
+    return httpx.Client(transport=httpx.MockTransport(h), base_url="http://rxnav")
+
+
+def test_unrelated_comedication_does_not_hide_combination():
+    rxnav = _rxnav({"P1": ["acetaminophen", "codeine"], "P2": ["acetaminophen", "caffeine"],
+                    "P3": ["ibuprofen", "codeine"]})
+    out = check_combination(["acetaminophen", "ibuprofen", "madeup", "codeine", "caffeine"], rxnav)
+    assert out.data["is_licensed_combination"] is True
+    assert out.data["combination"] == ["acetaminophen", "codeine"] and out.data["rxcui"] == "P1"
+    assert [m["ingredient"] for m in out.data["matches"]] == ["codeine", "caffeine"]
+    assert [s.ref for s in out.sources] == ["rxcui=P1", "rxcui=P2"]
+    assert any("madeup" in c for c in out.caveats)
+
+
+def test_combination_among_comedications_only_is_not_reported():
+    rxnav = _rxnav({"P3": ["ibuprofen", "codeine"]})   # 대상(gadodiamide)과 무관한 복합제
+    out = check_combination(["gadodiamide", "ibuprofen", "codeine"], rxnav)
+    assert out.data["is_licensed_combination"] is False and out.data["matches"] == []
 
 
 def test_no_brand_means_not_confirmed_combination():

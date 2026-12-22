@@ -52,9 +52,9 @@ def test_comedication_returns_sorted_comeds(client):
     out = comedication("gadodiamide", "NSF", client)
     assert out.status == "success"
     assert out.data["a"] == 879
-    names = [c["co_ingredient"] for c in out.data["comeds"]]
+    names = [c["ingredient"] for c in out.data["top_comeds"]]
     assert names == ["gadopentetate dimeglumine", "combo-salt", "prednisone"]  # co_count desc
-    top = out.data["comeds"][0]
+    top = out.data["top_comeds"][0]
     assert top["share"] == 0.383 and top["has_signal"] is True and top["co_a"] == 465
     assert out.sources[0].type == "internal"
     assert out.sources[0].ref == f"run_id={config.RUN_ID} / entity_id=gadodiamide+pt=NSF"
@@ -62,7 +62,7 @@ def test_comedication_returns_sorted_comeds(client):
 
 def test_comedication_null_signal_fields_pass_through(client):
     out = comedication("gadodiamide", "NSF", client)
-    pred = next(c for c in out.data["comeds"] if c["co_ingredient"] == "prednisone")
+    pred = next(c for c in out.data["top_comeds"] if c["ingredient"] == "prednisone")
     assert pred["has_signal"] is False
     assert pred["co_ic025"] is None and pred["co_a"] is None
 
@@ -74,8 +74,8 @@ def test_comedication_high_containment_warns_combination(client):
 
 def test_comedication_n_limits_rows(client):
     out = comedication("gadodiamide", "NSF", client, n=1)
-    assert len(out.data["comeds"]) == 1
-    assert out.data["comeds"][0]["co_ingredient"] == "gadopentetate dimeglumine"
+    assert len(out.data["top_comeds"]) == 1
+    assert out.data["top_comeds"][0]["ingredient"] == "gadopentetate dimeglumine"
 
 
 def test_comedication_gate_pair_without_aggregate_is_no_data(client):

@@ -196,7 +196,7 @@ class ComedRow(BaseModel):
     share: Optional[float]            # co_count / a
     containment: Optional[float]      # co_count / 그 성분 전체 사례수(복합제·단짝 의심 지표)
     co_total_cases: Optional[int]
-    has_signal: bool                  # 그 성분×같은 PT 가 순위표에 신호로 있나
+    has_signal: bool                  # 그 성분×같은 PT 도 신호 기준(a>=3, ic025>0)을 넘나
     co_ic025: Optional[float]
     co_a: Optional[int]
 

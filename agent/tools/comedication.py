@@ -20,23 +20,23 @@ from agent.tools._serving import _ApiFailure, _NotFound, _get
 
 
 class Comed(BaseModel):
-    co_ingredient: str
+    ingredient: str                   # 함께 보고된 성분
     co_count: int
     share: Optional[float]
     containment: Optional[float]
-    has_signal: bool                  # 그 성분×같은 PT 가 순위표에 신호로 있나
+    has_signal: bool                  # 그 성분×같은 PT 도 신호 기준(a>=3, ic025>0)을 넘나
     co_ic025: Optional[float]
     co_a: Optional[int]
 
 
 class Comedication(BaseModel):
     a: int                            # 이 쌍의 전체 신고 수(= 순위표 a)
-    comeds: list[Comed]
+    top_comeds: list[Comed]           # co_count 많은 순
 
 
 def _caveats(d: Comedication) -> list[str]:
     out = ["병용약은 같은 신고에 함께 적힌 성분일 뿐 — 그 성분이 원인이라는 뜻이 아님(교란 점검용)"]
-    if any(c.containment is not None and c.containment >= 0.8 for c in d.comeds):
+    if any(c.containment is not None and c.containment >= 0.8 for c in d.top_comeds):
         out.append("containment 가 높은 성분은 복합제(한 알을 두 성분으로 쪼개 보고)일 수 있음 — check_combination 으로 확인")
     out.append("role PS/SS/C 전부 집계. 상위 N 신호만 사전집계하므로 그 밖 쌍은 자료 없음")
     return out
@@ -49,8 +49,10 @@ def comedication(ingredient: str, pt: str, client: Optional[httpx.Client] = None
                     ref=f"run_id={config.RUN_ID} / entity_id={ingredient}+pt={pt}")
     try:
         body = _get("/comeds", {"ingredient": ingredient, "pt": pt, "n": n}, client)
-        comeds = [Comed(**{k: row[k] for k in Comed.model_fields}) for row in body["comeds"]]
-        data = Comedication(a=body["a"], comeds=comeds)
+        comeds = [Comed(ingredient=row["co_ingredient"],
+                        **{k: row[k] for k in Comed.model_fields if k != "ingredient"})
+                  for row in body["comeds"]]
+        data = Comedication(a=body["a"], top_comeds=comeds)
     except _NotFound as exc:
         return no_data(tool, str(exc).format(target=f"{ingredient} × {pt}"))
     except _ApiFailure as exc:

@@ -59,6 +59,43 @@ def test_check_fda_label_matches_case_insensitively():
     assert out.data["on_label"] is True
 
 
+def _openfda(labels):
+    """검색 조건·정렬·건수를 실제로 적용하는 가짜 openFDA."""
+    def h(r):
+        found = [x for x in labels
+                 if "_exists_:adverse_reactions" not in r.url.params["search"] or "adverse_reactions" in x]
+        if r.url.params.get("sort") == "effective_time:desc":
+            found = sorted(found, key=lambda x: x["effective_time"], reverse=True)
+        return httpx.Response(200, json={"results": found[:int(r.url.params["limit"])]}) if found \
+            else _openfda_not_found(r)
+    return _client(h)
+
+
+OTC = {"effective_time": "20260101", "warnings": ["Stop use if stomach pain occurs."]}
+
+
+def test_check_fda_label_picks_latest_label_with_adverse_reactions():
+    old = {"effective_time": "20100101", "adverse_reactions": ["Rash."]}
+    new = {"effective_time": "20250101", "adverse_reactions": ["Nausea."]}
+    out = check_fda_label("ibuprofen", "Nausea", _openfda([OTC, old, new]))
+    assert out.data["on_label"] is True and out.data["effective_time"] == "20250101"
+
+
+@pytest.mark.parametrize("section", ["boxed_warning", "warnings_and_cautions", "warnings"])
+def test_check_fda_label_searches_warning_sections(section):
+    label = {"effective_time": "20250101", "adverse_reactions": ["Nausea."], section: ["Tendon rupture."]}
+    out = check_fda_label("ciprofloxacin", "Tendon rupture", _openfda([label]))
+    assert out.data["on_label"] is True and out.data["matched_section"] == section
+    assert any(section in c for c in out.caveats)
+
+
+def test_check_fda_label_without_adverse_section_is_unknown_not_false():
+    out = check_fda_label("docusate", "Nausea", _openfda([OTC]))
+    assert out.status == "success" and out.data["on_label"] is None
+    assert any("확인 불가" in c for c in out.caveats)
+    assert check_fda_label("docusate", "Stomach pain", _openfda([OTC])).data["on_label"] is True
+
+
 def test_check_fda_label_truncates_long_indication():
     out = check_fda_label("ibuprofen", "Nausea", _client(_label(indication="x" * 900)))
     assert out.data["indication"].endswith("…")
@@ -98,7 +135,7 @@ def test_search_europepmc_returns_medline_articles():
     assert out.status == "success"
     assert out.data["hit_count"] == 57
     # preprint(PPR)는 빠지고 MED 만 남는다
-    assert [a["pmid"] for a in out.data["articles"]] == ["12345678", "22222222"]
+    assert [a["pmid"] for a in out.data["hits"]] == ["12345678", "22222222"]
     assert [s.ref for s in out.sources] == ["PMID:12345678", "PMID:22222222"]
     assert all(s.type == "europepmc" for s in out.sources)
 
@@ -107,7 +144,7 @@ def test_search_europepmc_respects_limit():
     results = [{"source": "MED", "pmid": str(i), "title": f"t{i}", "pubYear": "2020"}
                for i in range(10)]
     out = search_europepmc("drug", "pt", _client(_epmc(results)), limit=3)
-    assert len(out.data["articles"]) == 3
+    assert len(out.data["hits"]) == 3
 
 
 def test_search_europepmc_zero_hits_is_no_data():

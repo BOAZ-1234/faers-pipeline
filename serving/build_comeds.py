@@ -143,7 +143,8 @@ def write_output(con, scores: str, out: Path) -> tuple[int, int]:
                case when it.co_total_cases > 0
                     then round(r.co_count::double / it.co_total_cases, 4) end as containment,
                it.co_total_cases,
-               (s.ingredient is not null) as has_signal,
+               -- 순위표에는 기준 미달 쌍도 들어 있으므로 행이 있는지만 보면 안 된다
+               coalesce(s.a >= 3 and s.ic025 > 0, false) as has_signal,
                s.ic025 as co_ic025, s.a as co_a
         from co_sel r
         join tcase_a ta using (ingredient, pt)
