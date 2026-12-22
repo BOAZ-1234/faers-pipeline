@@ -1,8 +1,8 @@
-# 데이터 처리 환경: 적재(Spark) · 정규화 · dbt 집계 · 채점 · 테스트.
+# 데이터 처리 환경: 적재(Spark) · 정규화 · dbt 집계 · 채점 · 분기 이상 감지 · 테스트.
 # GPU 판정(vLLM)과 임베딩 검색(faiss)은 GPU 서버에서 따로 돌리므로 넣지 않았다.
 FROM python:3.11-slim-bookworm
 
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 PIP_NO_CACHE_DIR=1 \
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 PIP_NO_CACHE_DIR=1 DO_NOT_TRACK=1 \
     HOME=/home/app SPARK_CONF_DIR=/opt/spark-conf
 WORKDIR /app
 
@@ -15,9 +15,11 @@ COPY agent/requirements.txt agent/requirements.txt
 COPY serving/requirements.txt serving/requirements.txt
 COPY tests/requirements.txt tests/requirements.txt
 COPY contracts/dbt/requirements.txt contracts/dbt/requirements.txt
+COPY monitoring/requirements.txt monitoring/requirements.txt
 COPY docker/constraints.txt docker/constraints.txt
 RUN pip install -c docker/constraints.txt \
-      -r tests/requirements.txt -r contracts/dbt/requirements.txt pyarrow requests awscli
+      -r tests/requirements.txt -r contracts/dbt/requirements.txt -r monitoring/requirements.txt \
+      pyarrow requests awscli
 
 # 실행할 때마다 받지 않도록 Spark jar와 DuckDB 확장을 미리 넣는다.
 COPY bronze/loaders/spark_session.py /tmp/spark_session.py

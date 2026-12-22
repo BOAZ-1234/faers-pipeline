@@ -5,7 +5,7 @@
 | 이미지 | 용도 | 크기 |
 |---|---|---|
 | `faers-serving` | 대시보드 + API 서버 | 약 0.65GB |
-| `faers-pipeline` | 적재(Spark) · 정규화 · dbt 집계 · 채점 · 테스트 | 약 4GB |
+| `faers-pipeline` | 적재(Spark) · 정규화 · dbt 집계 · 채점 · 분기 이상 감지 · 테스트 | 약 4GB |
 
 GPU 판정(vLLM)과 임베딩 검색(faiss)은 GPU 서버에서 따로 돌리므로 들어 있지 않다([`../infra/gpu/README.md`](../infra/gpu/README.md)).
 
