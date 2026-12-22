@@ -3,7 +3,8 @@
 -r ../agent/requirements.txt
 -r ../serving/requirements.txt
 pytest>=8
-pandas>=2.2
+pandas>=2.2,<3   # evidently(monitoring/)가 pandas 3에서 실행되지 않는다
+duckdb==1.5.5    # contracts/dbt, docker/constraints.txt와 같은 버전. 고정하지 않으면 2.x가 깔린다
 numpy>=1.26
 rapidfuzz>=3
 pyspark==3.5.1   # 서버(faers-work)와 같은 버전. Java 17 필요
