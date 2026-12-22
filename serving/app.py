@@ -86,6 +86,7 @@ NON_AE_PT = {
     "off label use", "product use in unapproved indication",
     "product use issue", "intentional product use issue",
     "intentional product misuse", "product complaint",
+    "suspected off label use", "product ineffective for unapproved use",
     # 투약 / 조제 / 경로 오류
     "medication error", "drug administration error", "product administration error",
     "circumstance or information capable of leading to medication error",
@@ -104,7 +105,7 @@ NON_AE_PT = {
     "prescribed overdose", "prescribed underdose", "underdose",
     # 제품 품질 / 물류 / 처방
     "product availability issue", "product dispensing error",
-    "product preparation error", "product storage error",
+    "product preparation error", "product storage error", "product storage issue",
     "product prescribing error", "product prescribing issue",
     "product label confusion", "product physical issue", "product quality issue",
     "product substitution issue", "product adhesion issue",
