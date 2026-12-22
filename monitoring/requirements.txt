@@ -1,0 +1,4 @@
+# -*- coding: utf-8 -*-
+duckdb>=1.5
+evidently==0.7.23
+pandas>=2.2,<3   # evidently 0.7.23은 pandas 3에서 import 오류로 죽는다
