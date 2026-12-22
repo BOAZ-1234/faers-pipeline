@@ -67,8 +67,9 @@ def test_extract_rejects_empty_and_bad_quarter(con, tmp_path):
         eq.quarter_range("2026-2")
 
 
-def reports(seed, n=4000, quarter="2026Q1", drugs=2.0, unresolved=0.02, reactions=("Nausea", "Rash", "Headache")):
+def reports(seed, n=4000, quarter=None, drugs=2.0, unresolved=0.02, reactions=("Nausea", "Rash", "Headache")):
     r = np.random.default_rng(seed)
+    quarter = quarter or ("2026Q1" if seed == 1 else "2026Q2")  # seed 1이 기준 분기
     return pd.DataFrame({
         "quarter": quarter, "primaryid": [f"{seed}-{i}" for i in range(n)],
         "n_drugs": r.poisson(drugs, n) + 1, "n_reactions": r.poisson(2, n) + 1,
@@ -134,6 +135,29 @@ def test_broken_quarter_fails(tmp_path, cur, name):
     assert s["status"] == "fail" and name in names(s, "fail")
 
 
+@pytest.mark.parametrize("ref, cur, text", [
+    (reports(1), reports(2).drop(columns=["unresolved_frac"]), "필수 열"),
+    (reports(1).drop(columns=["quarter"]), reports(2), "필수 열"),
+    (reports(1), reports(2, quarter="2026Q1"), "같은 분기"),
+    (reports(1, quarter="2026Q2"), reports(2, quarter="2026Q1"), "늦습니다"),
+    (reports(1), pd.concat([reports(2, n=3000, quarter="2026Q2"), reports(2, n=1000, quarter="2026Q3")]), "여러 개"),
+    (reports(1), pd.concat([reports(2, quarter="2026Q2"), reports(2, n=10, quarter="2026Q2")]), "중복"),
+    (reports(1), reports(2).iloc[:0], "신고가 없습니다"),
+])
+def test_bad_input_fails_before_comparing(tmp_path, ref, cur, text):
+    (tmp_path / "report.html").write_text("이전 실행")
+    s = dr.compare(ref, cur, tmp_path)
+    assert s["status"] == "fail" and names(s, "fail") == {"input"} and s["drift_scores"] == {}
+    assert any(text in c["message"] for c in s["checks"])
+    assert json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))["status"] == "fail"
+    assert not (tmp_path / "report.html").exists()
+
+
+def test_raw_columns_in_only_one_quarter_warn(tmp_path):
+    s = dr.compare(reports(1), reports(2).drop(columns=["age", "sex", "country", "is_serious", "is_death"]), tmp_path)
+    assert s["status"] == "warn" and names(s, "warn") == {"age", "sex", "country", "is_serious", "is_death"}
+
+
 def test_cli_exit_codes(tmp_path, monkeypatch, capsys):
     for name, df in {"ref": reports(1), "ok": reports(2, drugs=5.0), "bad": reports(3, n=1000)}.items():
         df.to_parquet(tmp_path / f"{name}.parquet")
@@ -146,3 +170,4 @@ def test_cli_exit_codes(tmp_path, monkeypatch, capsys):
     assert run("ok") == 0 and "[warn]" in capsys.readouterr().out
     assert run("bad") == 1 and "[fail]" in capsys.readouterr().out
     assert run("missing") == 1
+    assert run("ref") == 1 and "같은 분기" in capsys.readouterr().out

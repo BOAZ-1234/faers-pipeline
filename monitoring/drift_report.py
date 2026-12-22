@@ -26,6 +26,7 @@ os.environ.setdefault("DO_NOT_TRACK", "1")  # evidently의 사용 통계 전송�
 NUMERIC = ["n_drugs", "n_reactions", "unresolved_frac", "age"]
 CATEGORICAL = ["sex", "country", "is_serious", "is_death"]
 LISTS = {"ingredients": "의심약 성분", "reactions": "부작용"}
+REQUIRED = ["quarter", "primaryid", "n_drugs", "n_reactions", "unresolved_frac", *LISTS]
 
 # 기준값. 2024Q1~2026Q2의 이어진 분기 9쌍으로 정했다(README의 '기준값' 참고).
 DRIFT = 0.1                  # evidently 분포 거리. 0이면 같은 분포
@@ -35,6 +36,31 @@ UNRESOLVED_WARN, UNRESOLVED_FAIL = 0.03, 0.10   # 성분을 못 찾은 약물 �
 NULL_WARN = 0.10             # 빈 값 비율의 증가폭
 NEW_NAME_MIN = 50            # 이전 분기에 없던 이름은 이 건수부터 알린다
 LEVELS = ["ok", "warn", "fail"]
+
+
+def input_problems(ref: pd.DataFrame, cur: pd.DataFrame) -> list[dict]:
+    """비교할 수 없는 입력인지 먼저 본다. 하나라도 있으면 분포는 보지 않고 fail로 끝낸다."""
+    out = []
+    for label, df in (("기준", ref), ("새", cur)):
+        miss = [c for c in REQUIRED if c not in df]
+        if miss:
+            out.append(f"{label} 분기 파일에 필수 열이 없습니다: {', '.join(miss)}")
+        elif df.empty:
+            out.append(f"{label} 분기 파일에 신고가 없습니다.")
+        else:
+            qs = df["quarter"].astype(str).unique()
+            if len(qs) != 1:
+                out.append(f"{label} 분기 파일에 분기가 여러 개 섞여 있습니다: {', '.join(sorted(qs)[:5])}")
+            dup = df["primaryid"].duplicated().sum()
+            if dup:
+                out.append(f"{label} 분기 파일에 같은 신고가 {dup:,}건 중복돼 있습니다.")
+    if not out:
+        r, c = str(ref["quarter"].iloc[0]), str(cur["quarter"].iloc[0])
+        if r == c:
+            out.append(f"같은 분기({r})를 두 번 넣었습니다.")
+        elif r > c:
+            out.append(f"기준 분기({r})가 새 분기({c})보다 늦습니다. --reference와 --current가 바뀌었을 수 있습니다.")
+    return [{"level": "fail", "name": "input", "message": m} for m in out]
 
 
 def basic_checks(ref: pd.DataFrame, cur: pd.DataFrame) -> list[dict]:
@@ -63,6 +89,9 @@ def basic_checks(ref: pd.DataFrame, cur: pd.DataFrame) -> list[dict]:
             add("warn", col, f"{col} 값이 두 분기 모두 비어 있어 비교하지 못했습니다.")
         elif c - r >= NULL_WARN:
             add("warn", col, f"{col} 빈 값이 {r:.0%} → {c:.0%}로 늘었습니다.")
+    for col in [x for x in NUMERIC + CATEGORICAL if (x in ref) != (x in cur)]:
+        add("warn", col, f"{col} 열이 {'새' if col in ref else '기준'} 분기 파일에 없어 비교하지 못했습니다. "
+                         "두 분기를 같은 옵션(--with-raw)으로 뽑았는지 확인하세요.")
     for col, label in LISTS.items():
         if (cur[col].str.len() == 0).all() and not (ref[col].str.len() == 0).all():
             add("fail", col, f"{label} 목록이 전부 비어 있습니다.")
@@ -128,8 +157,16 @@ def movers(ref: pd.DataFrame, cur: pd.DataFrame, col: str, top: int = 10) -> dic
 
 def compare(ref: pd.DataFrame, cur: pd.DataFrame, out_dir: Path) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
-    if ref.empty or cur.empty:
-        raise ValueError("비교할 신고가 없습니다.")
+    problems = input_problems(ref, cur)
+    if problems:
+        quarter = lambda df: str(df["quarter"].iloc[0]) if "quarter" in df and len(df) else None  # noqa: E731
+        summary = {"status": "fail",
+                   "reference": {"quarter": quarter(ref), "n_reports": len(ref)},
+                   "current": {"quarter": quarter(cur), "n_reports": len(cur)},
+                   "checks": problems, "drift_scores": {}, "movers": {}}
+        (out_dir / "report.html").unlink(missing_ok=True)  # 이전 실행의 그래프가 이번 결과처럼 보이지 않게
+        (out_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        return summary
     checks = basic_checks(ref, cur)
     scores = distribution_scores(ref, cur, out_dir / "report.html")
     seen = {c["name"] for c in checks}
@@ -164,7 +201,7 @@ def main() -> int:
           f"(신고 {s['reference']['n_reports']:,} → {s['current']['n_reports']:,})")
     for c in s["checks"]:
         print(f"  {c['level']:4} {c['message']}")
-    print(f"  결과: {args.out_dir / 'summary.json'}, {args.out_dir / 'report.html'}")
+    print(f"  결과: {args.out_dir / 'summary.json'}" + (f", {args.out_dir / 'report.html'}" if s["drift_scores"] else ""))
     return 1 if s["status"] == "fail" else 0
 
 
