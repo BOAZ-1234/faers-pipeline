@@ -1,0 +1,10 @@
+# CI가 막는 것은 "실행하면 죽는 코드"뿐이다 — 문법 오류, 없는 이름, 잘못된 비교.
+# 스타일 규칙은 켜지 않는다(기존 코드 250여 건이 걸려 리뷰를 가린다).
+target-version = "py39"  # 서버 기본 파이썬이 3.9
+
+[lint]
+select = ["E9", "F63", "F7", "F82"]
+
+[lint.per-file-ignores]
+# np는 함수 안에서 import하고 타입 힌트는 문자열이라 실행에는 문제없다.
+"silver/drug_dict/build_index.py" = ["F821"]
