@@ -41,6 +41,8 @@ FILES: dict[str, str] = {
     "case_list.parquet": "inputs/case_list.parquet",
     # 에이전트 ② signal_timeline 원천 — 전 쌍 분기 스냅샷(158MB).
     "panel_all.parquet": "inputs/panel_all.parquet",
+    # 병용약 집계(/comeds). build_comeds.py 산출물(상위 N 신호).
+    "comeds.parquet": "inputs/comeds.parquet",
 }
 
 # 로컬 캐시 파일명 -> S3 키(버킷 루트 기준 절대 — PREFIX 밖에 있는 파일용).

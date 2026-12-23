@@ -1,0 +1,29 @@
+# 사용법은 docker/README.md
+services:
+  serving:
+    build:
+      context: .
+      dockerfile: docker/serving.Dockerfile
+    image: faers-serving
+    user: "${FAERS_UID:-1000}"
+    ports:
+      - "127.0.0.1:8000:8000"   # 밖에 공개하지 않는다
+    volumes:
+      - ./serving/data:/app/serving/data
+    environment:
+      AWS_PROFILE:              # 로컬에서만. EC2는 인스턴스 역할을 쓴다
+      AWS_DEFAULT_REGION: ap-northeast-2
+    restart: unless-stopped
+
+  pipeline:
+    build:
+      context: .
+      dockerfile: docker/pipeline.Dockerfile
+    image: faers-pipeline
+    user: "${FAERS_UID:-1000}"
+    profiles: [tools]           # `up`으로는 켜지지 않는다. `run`으로만 쓴다
+    volumes:
+      - .:/app                  # 레포 폴더의 코드·사전·dev.duckdb를 그대로 쓴다
+    environment:
+      AWS_PROFILE:
+      AWS_DEFAULT_REGION: ap-northeast-2

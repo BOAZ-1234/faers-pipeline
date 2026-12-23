@@ -59,6 +59,8 @@ CASE_LIST_SOURCE = os.environ.get("FAERS_CASE_LIST_SOURCE", str(DATA_DIR / "case
 # 없으면 /timeline/pair 는 503(panel) 또는 lead_quarters 가 항상 null(gold).
 PANEL_SOURCE = os.environ.get("FAERS_PANEL_SOURCE", str(DATA_DIR / "panel_all.parquet"))
 GOLD_SOURCE = os.environ.get("FAERS_GOLD_SOURCE", str(DATA_DIR / "gold_cases.csv"))
+# 병용약 집계(에이전트 ⑧). build_comeds.py 산출물 — 상위 N 신호만 사전집계(상위 밖 쌍은 없음).
+COMEDS_SOURCE = os.environ.get("FAERS_COMEDS_SOURCE", str(DATA_DIR / "comeds.parquet"))
 
 # 정렬 허용 컬럼 (화이트리스트 — 문자열 포맷 주입 방지)
 ORDERABLE = {
@@ -90,6 +92,7 @@ NON_AE_PT = {
     "off label use", "product use in unapproved indication",
     "product use issue", "intentional product use issue",
     "intentional product misuse", "product complaint",
+    "suspected off label use", "product ineffective for unapproved use",
     # 투약 / 조제 / 경로 오류
     "medication error", "drug administration error", "product administration error",
     "circumstance or information capable of leading to medication error",
@@ -108,7 +111,7 @@ NON_AE_PT = {
     "prescribed overdose", "prescribed underdose", "underdose",
     # 제품 품질 / 물류 / 처방
     "product availability issue", "product dispensing error",
-    "product preparation error", "product storage error",
+    "product preparation error", "product storage error", "product storage issue",
     "product prescribing error", "product prescribing issue",
     "product label confusion", "product physical issue", "product quality issue",
     "product substitution issue", "product adhesion issue",
@@ -192,6 +195,24 @@ class CaseList(BaseModel):
     cases: list[CaseRow]
 
 
+class ComedRow(BaseModel):
+    co_ingredient: str                # 함께 보고된 성분
+    co_count: int                     # 이 쌍의 신고 중 그 성분이 함께 든 건수(role PS/SS/C)
+    share: Optional[float]            # co_count / a
+    containment: Optional[float]      # co_count / 그 성분 전체 사례수(복합제·단짝 의심 지표)
+    co_total_cases: Optional[int]
+    has_signal: bool                  # 그 성분×같은 PT 도 신호 기준(a>=3, ic025>0)을 넘나
+    co_ic025: Optional[float]
+    co_a: Optional[int]
+
+
+class Comeds(BaseModel):
+    ingredient: str
+    pt: str
+    a: int                            # 이 쌍의 전체 신고 수(= 순위표 a)
+    comeds: list[ComedRow]
+
+
 class DrugProfile(BaseModel):
     ingredient: str
     kr_products: list[str]
@@ -232,7 +253,10 @@ async def lifespan(app: FastAPI):
     # EC2(faers-ec2-role)에서 띄우면 키 주입 없이 프라이빗 버킷을 읽는다.
     need_s3 = any(
         s and s.startswith("s3://")
-        for s in (SOURCE, RESOLUTION_SOURCE, KFDA_SOURCE, CASE_LIST_SOURCE, PANEL_SOURCE, GOLD_SOURCE)
+        for s in (
+            SOURCE, RESOLUTION_SOURCE, KFDA_SOURCE, CASE_LIST_SOURCE,
+            PANEL_SOURCE, GOLD_SOURCE, COMEDS_SOURCE,
+        )
     )
     if need_s3:
         region = os.environ.get("FAERS_S3_REGION", "ap-northeast-2")
@@ -290,6 +314,8 @@ async def lifespan(app: FastAPI):
          "    len(list_filter(ings, lambda y: starts_with(x, y || ' '))) = 0)) AS n_ing FROM p"),
         ("case_list", CASE_LIST_SOURCE,
          "CREATE VIEW case_list AS SELECT * FROM read_parquet('{src}')"),
+        ("comeds", COMEDS_SOURCE,
+         "CREATE VIEW comeds AS SELECT * FROM read_parquet('{src}')"),
     ):
         try:
             con.execute(ddl.format(src=src.replace("'", "''")))
@@ -635,6 +661,39 @@ def cases(
             raise HTTPException(status_code=503, detail="case_list out of date")
         raise HTTPException(status_code=404, detail="pair below gate")
     return CaseList(total_cases=rows[0]["total_cases"], cases=[CaseRow(**r) for r in rows])
+
+
+@app.get("/comeds", response_model=Comeds)
+def comeds(
+    ingredient: str = Query(..., description="성분명"),
+    pt: str = Query(..., description="이상반응(PT)"),
+    n: int = Query(20, ge=1, le=50, description="병용약 상위 n 개"),
+) -> Comeds:
+    """성분×PT 신고에서 함께 보고된 성분 Top n(병용약 교란 점검).
+
+    build_comeds.py 로 상위 N 신호만 사전집계한다 → 상위 밖 쌍은 집계가 없어 404(no_data).
+    share=함께 보고된 비율, containment=복합제·단짝 의심 지표. 함께 적혔다는 것일 뿐 인과는 아니다.
+    """
+    cur = _cur()
+    _require(cur, "comeds")
+    cur.execute(
+        "SELECT co_ingredient, co_count, share, containment, co_total_cases, "
+        "       has_signal, co_ic025, co_a, a "
+        "FROM comeds WHERE ingredient = ? AND pt = ? "
+        "ORDER BY co_count DESC LIMIT ?", [ingredient, pt, n])
+    cols = [d[0] for d in cur.description]
+    rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+    if not rows:
+        exists = cur.execute(
+            "SELECT 1 FROM signals WHERE ingredient = ? AND pt = ? LIMIT 1",
+            [ingredient, pt]).fetchone()
+        if exists is None:
+            raise HTTPException(status_code=404, detail="pair not found")
+        # 순위표엔 있으나 집계 없음 = 상위 N 밖이거나 병용약이 없던 쌍
+        raise HTTPException(status_code=404, detail="comeds unavailable")
+    a = rows[0]["a"]
+    return Comeds(ingredient=ingredient, pt=pt, a=a,
+                  comeds=[ComedRow(**{c: _clean(r[c]) for c in cols if c != "a"}) for r in rows])
 
 
 @app.get("/top", response_model=list[Signal])

@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# 같은 PR에 새 커밋이 오면 이전 실행은 취소한다.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.11"
+
+# 명시해야 pipefail이 켜진다. 기본값이면 `pytest | tee`에서 pytest가 실패해도 통과한다.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install ruff==0.16.8
+      - run: ruff check --output-format=github .
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: "**/requirements.txt"
+      - uses: actions/setup-java@v6     # Spark(bronze 테스트)용
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/cache@v6          # Spark가 받는 Iceberg jar
+        with:
+          path: ~/.ivy2
+          key: ivy-${{ hashFiles('tests/conftest.py') }}
+      - run: pip install -r tests/requirements.txt
+      - name: pytest
+        run: python -m pytest tests -q -rs | tee pytest.log
+      # 패키지가 빠지면 테스트가 조용히 건너뛰어지고 초록불이 된다. 건너뛴 테스트도 실패로 본다.
+      - name: 건너뛴 테스트가 없는지 확인
+        run: '! grep -E "^SKIPPED" pytest.log'
+
+  dbt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: contracts/dbt/requirements.txt
+      - run: pip install -r contracts/dbt/requirements.txt
+      - run: python contracts/dbt/ci_build.py
+
+  # 머지 조건으로 걸 이름은 이것 하나다. job을 추가하면 needs에만 넣으면 된다.
+  ci-ok:
+    if: always()
+    needs: [lint, test, dbt]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "false"
