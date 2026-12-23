@@ -39,8 +39,16 @@ FILES: dict[str, str] = {
     "coreport_clusters.json": "inputs/coreport_clusters.json",
     # 개별 신고 목록(/cases). build_case_list.py 산출물.
     "case_list.parquet": "inputs/case_list.parquet",
+    # 에이전트 ② signal_timeline 원천 — 전 쌍 분기 스냅샷(158MB).
+    "panel_all.parquet": "inputs/panel_all.parquet",
     # 병용약 집계(/comeds). build_comeds.py 산출물(상위 N 신호).
     "comeds.parquet": "inputs/comeds.parquet",
+}
+
+# 로컬 캐시 파일명 -> S3 키(버킷 루트 기준 절대 — PREFIX 밖에 있는 파일용).
+FULL_KEY_FILES: dict[str, str] = {
+    # FDA 조치 정답셋(action_q) — D단계 백테스트 영역, serving/ 프리픽스 밖.
+    "gold_cases.csv": "iceberg_warehouse/stage_c_silver/stage3/d_stage/gold_cases.csv",
 }
 
 
@@ -48,13 +56,14 @@ def main() -> int:
     force = "--force" in sys.argv[1:]
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     ok, skipped, failed = 0, 0, 0
-    for name, key in FILES.items():
+    all_files = [(name, f"s3://{BUCKET}/{PREFIX}/{key}") for name, key in FILES.items()]
+    all_files += [(name, f"s3://{BUCKET}/{key}") for name, key in FULL_KEY_FILES.items()]
+    for name, uri in all_files:
         dst = DATA_DIR / name
         if dst.exists() and not force:
             print(f"  skip  {name} (이미 있음)")
             skipped += 1
             continue
-        uri = f"s3://{BUCKET}/{PREFIX}/{key}"
         print(f"  pull  {uri} -> serving/data/{name}")
         r = subprocess.run(["aws", "s3", "cp", uri, str(dst)])
         if r.returncode == 0:
