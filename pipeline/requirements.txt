@@ -1,0 +1,8 @@
+# -*- coding: utf-8 -*-
+# 서버(faers-work, Python 3.11)에서 pipeline/ 과 dbt 를 돌릴 때 쓴다. Spark 는 /opt/faers-venv 를 그대로 쓴다.
+# 버전은 CI·Docker 와 같은 파일에서 가져온다. setup_server.sh 가 docker/constraints.txt 로 나머지도 고정한다.
+-r ../contracts/dbt/requirements.txt
+-r ../monitoring/requirements.txt
+rapidfuzz>=3
+fastapi>=0.118
+httpx>=0.27

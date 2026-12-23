@@ -13,14 +13,12 @@ from dotenv import load_dotenv
 # Windows 콘솔 기본 코드페이지(cp949 등)에서도 이모지 출력이 깨지지 않도록 강제 UTF-8
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
-from pyspark.sql import SparkSession
 from pyspark.sql.types import StructType, StructField, StringType, IntegerType
 from pyspark.sql.functions import col, lit  # 💡 추가된 라이브러리
 from pipeline_common import (
     manifest_status, upsert_manifest, ensure_partitioned_by_source_zip, delete_partial_rows,
 )
-
-BUCKET_NAME = "boaz-1234-825494477740-ap-northeast-2-an"
+from spark_session import build_spark
 
 # 🌟 우리 팀 전용 브론즈 네임스페이스
 NAMESPACE = "stage_a_raw"
@@ -181,30 +179,10 @@ def run(argv=None):
     types, zip_dir, chunk_size = parse_args(argv)
     targets = {t: TARGET_MAPPING[t] for t in types}
 
-    # 1. AWS 열쇠 장착
+    # 1. Spark 세션 시작 (로컬은 .env 의 키, EC2 는 인스턴스 역할 — spark_session.py)
     load_dotenv()
-    aws_access_key = os.getenv("AWS_ACCESS_KEY_ID")
-    aws_secret_key = os.getenv("AWS_SECRET_ACCESS_KEY")
-
-    # 2. Spark 세션 시작
     print("⏳ Spark 세션을 시작합니다...")
-    spark = SparkSession.builder \
-        .appName("FAERS_StageA_Raw_Pipeline") \
-        .master("local[4]") \
-        .config("spark.driver.memory", "6g") \
-        .config("spark.sql.shuffle.partitions", "8") \
-        .config("spark.jars.packages", "org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.5.0,org.apache.hadoop:hadoop-aws:3.3.4,com.amazonaws:aws-java-sdk-bundle:1.12.262") \
-        .config("spark.sql.extensions", "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions") \
-        .config("spark.sql.catalog.my_catalog", "org.apache.iceberg.spark.SparkCatalog") \
-        .config("spark.sql.catalog.my_catalog.type", "hadoop") \
-        .config("spark.sql.catalog.my_catalog.warehouse", f"s3a://{BUCKET_NAME}/iceberg_warehouse") \
-        .config("spark.hadoop.fs.s3a.access.key", aws_access_key) \
-        .config("spark.hadoop.fs.s3a.secret.key", aws_secret_key) \
-        .config("spark.hadoop.fs.s3a.endpoint", "s3.ap-northeast-2.amazonaws.com") \
-        .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem") \
-        .config("spark.hadoop.fs.s3a.aws.credentials.provider", "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider") \
-        .config("spark.hadoop.fs.s3a.path.style.access", "true") \
-        .getOrCreate()
+    spark = build_spark("FAERS_StageA_Raw_Pipeline", driver_memory="6g", master="local[4]", shuffle_partitions=8)
 
     # 3. 네임스페이스 생성
     spark.sql(f"CREATE NAMESPACE IF NOT EXISTS my_catalog.{NAMESPACE}")

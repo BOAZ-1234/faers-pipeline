@@ -125,3 +125,29 @@ def test_outc_legacy_header_is_harmonized_via_pyspark(local_iceberg_spark):
     assert rows == [("11", "DE", "faers_ascii_2012q4.zip"),
                     ("22", "HO", "faers_ascii_2024Q1.zip"),
                     ("22", "LT", "faers_ascii_2024Q1.zip")]
+
+
+def test_running_the_loader_twice_does_not_duplicate_rows(local_iceberg_spark, tmp_path, monkeypatch):
+    """분기 DAG 이 재시도돼도 DRUG·REAC·OUTC 이 두 번 들어가지 않는다. run() 을 그대로 두 번 돌린다."""
+    import zipfile
+
+    mod = get_bronze_module()
+    monkeypatch.setattr(mod, "build_spark", lambda *a, **k: local_iceberg_spark)
+    monkeypatch.setattr(mod, "NAMESPACE", "test_quarterly")
+    monkeypatch.setattr(mod, "TARGET_MAPPING", {t: f"my_catalog.test_quarterly.faers_{t.lower()}"
+                                                for t in ("DEMO", "DRUG", "REAC", "OUTC")})
+    name = "faers_ascii_2026Q3.zip"
+    with zipfile.ZipFile(tmp_path / name, "w") as z:
+        z.writestr("ASCII/DEMO26Q3.txt", "primaryid$caseid$caseversion$fda_dt\n11$1$1$20260701\n21$2$1$20260702\n")
+        z.writestr("ASCII/DRUG26Q3.txt", "primaryid$caseid$drug_seq$role_cod$drugname\n11$1$1$PS$A\n21$2$1$PS$B\n21$2$2$C$A\n")
+        z.writestr("ASCII/REAC26Q3.txt", "primaryid$caseid$pt$drug_rec_act\n11$1$Rash$\n21$2$Nausea$\n")
+        z.writestr("ASCII/OUTC26Q3.txt", "primaryid$caseid$outc_cod\n11$1$HO\n")
+
+    for _ in range(2):
+        mod.run(["--types", "DEMO,DRUG,REAC,OUTC", "--zip-dir", str(tmp_path)])
+        got = {t: local_iceberg_spark.table(table).where(f"source_zip = '{name}'").count()
+               for t, table in mod.TARGET_MAPPING.items()}
+        assert got == {"DEMO": 2, "DRUG": 3, "REAC": 2, "OUTC": 1}
+    recorded = {r.file_type: (r.status, r.row_count)
+                for r in local_iceberg_spark.table("my_catalog.test_quarterly.load_manifest").collect()}
+    assert recorded == {t: ("complete", n) for t, n in got.items()}
