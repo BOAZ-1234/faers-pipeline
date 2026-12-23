@@ -29,9 +29,20 @@ docker compose down                                           # 끄기
 ```bash
 docker compose build pipeline
 docker compose run --rm pipeline python contracts/dbt/ci_build.py                   # 가짜 데이터로 dbt 확인
-docker compose run --rm -w /app/contracts/dbt pipeline dbt build --profiles-dir .   # 실데이터 (서버에서만)
 docker compose run --rm pipeline python -m pytest tests -q
 ```
+
+### faers-work(서버)에서
+
+`docker compose`가 설치돼 있지 않아 `docker build`·`docker run`을 직접 쓴다. 레포 폴더에서 실행한다.
+
+```bash
+sudo dnf install -y docker && sudo systemctl start docker      # 처음 1회
+sudo docker build -f docker/pipeline.Dockerfile -t faers-pipeline .
+sudo docker run --rm --user $(id -u) -v "$PWD":/app faers-pipeline python -m pytest tests -q
+```
+
+`--user $(id -u)`를 빼면 결과 파일의 주인이 달라져 나중에 고치거나 지우지 못할 수 있다. 레포 밖의 `dev.duckdb`를 읽을 때는 그 폴더를 `-v <폴더>:/db:ro`로 연결한다.
 
 ## AWS 인증
 
