@@ -56,7 +56,6 @@ KFDA_SOURCE = os.environ.get("FAERS_KFDA_SOURCE", str(DATA_DIR / "kfda_product_i
 # 개별 신고 목록(에이전트 ⑦). build_case_list.py 산출물 — 커서 메모리에 올리지 않고 파일에서 바로 읽는다.
 CASE_LIST_SOURCE = os.environ.get("FAERS_CASE_LIST_SOURCE", str(DATA_DIR / "case_list.parquet"))
 # 관계 그래프(/graph) 전용 25만 건 샘플 케이스 우주. caseid 전수가 아니라 이 샘플 안에서만 집계한다.
-KG_CASE_SOURCE = os.environ.get("FAERS_KG_CASE_SOURCE", str(DATA_DIR / "kg_case.parquet"))
 KG_CASE_EVENT_SOURCE = os.environ.get("FAERS_KG_CASE_EVENT_SOURCE", str(DATA_DIR / "kg_case_event.parquet"))
 KG_DRUG_CASE_SOURCE = os.environ.get("FAERS_KG_DRUG_CASE_SOURCE", str(DATA_DIR / "kg_drug_case.parquet"))
 # 분기별 스냅샷 패널(에이전트 ② signal_timeline 원천) + FDA 조치 정답(리드타임 계산용). 둘 다 선택 —
@@ -241,7 +240,7 @@ class GraphEdge(BaseModel):
 class Graph(BaseModel):
     nodes: list[GraphNode]
     edges: list[GraphEdge]
-    sample_cases: int        # 중심 쌍에서 쓴 케이스 수(<=100 샘플)
+    sample_cases: int        # 25만 건 샘플 안에서 이 쌍이 가진 케이스 수(상한 없음 — 쌍마다 다름)
     caveat: str
 
 
@@ -281,7 +280,7 @@ async def lifespan(app: FastAPI):
         s and s.startswith("s3://")
         for s in (
             SOURCE, RESOLUTION_SOURCE, KFDA_SOURCE, CASE_LIST_SOURCE,
-            KG_CASE_SOURCE, KG_CASE_EVENT_SOURCE, KG_DRUG_CASE_SOURCE,
+            KG_CASE_EVENT_SOURCE, KG_DRUG_CASE_SOURCE,
             PANEL_SOURCE, GOLD_SOURCE, COMEDS_SOURCE,
         )
     )
@@ -341,8 +340,6 @@ async def lifespan(app: FastAPI):
          "    len(list_filter(ings, lambda y: starts_with(x, y || ' '))) = 0)) AS n_ing FROM p"),
         ("case_list", CASE_LIST_SOURCE,
          "CREATE VIEW case_list AS SELECT * FROM read_parquet('{src}')"),
-        ("kg_case", KG_CASE_SOURCE,
-         "CREATE VIEW kg_case AS SELECT * FROM read_parquet('{src}')"),
         ("kg_case_event", KG_CASE_EVENT_SOURCE,
          "CREATE VIEW kg_case_event AS SELECT * FROM read_parquet('{src}')"),
         ("kg_drug_case", KG_DRUG_CASE_SOURCE,
@@ -721,49 +718,52 @@ def graph(
     cur = _cur()
     _require(cur, "kg_drug_case")
     _require(cur, "kg_case_event")
+    # 게이트는 샘플에 케이스가 있는지와 무관하게 먼저 본다 — 순서를 바꾸면 게이트 미통과 쌍도
+    # (25만 건 샘플에 우연히 케이스가 있다는 이유만으로) signal 엣지가 나가는 버그가 된다.
+    gated = cur.execute(
+        "SELECT a >= 3 AND ic025 > 0 FROM signals WHERE ingredient = ? AND pt = ? LIMIT 1",
+        [ingredient, pt],
+    ).fetchone()
+    if gated is None:
+        raise HTTPException(status_code=404, detail="pair not found")
+    if not gated[0]:
+        raise HTTPException(status_code=404, detail="pair below gate")
+
     center_rows = cur.execute(
         "SELECT DISTINCT d.caseid FROM kg_drug_case d JOIN kg_case_event e USING (caseid) "
         "WHERE d.ingredient = ? AND d.role_cod IN ('PS','SS') AND e.pt = ?",
         [ingredient, pt],
     ).fetchall()
-    if not center_rows:
-        gated = cur.execute(
-            "SELECT a >= 3 AND ic025 > 0 FROM signals WHERE ingredient = ? AND pt = ? LIMIT 1",
-            [ingredient, pt],
-        ).fetchone()
-        if gated is None:
-            raise HTTPException(status_code=404, detail="pair not found")
-        if gated[0]:  # 게이트는 통과했지만 25만 건 샘플엔 안 잡힘 — 데이터가 낡은 게 아니라 표본 밖
-            raise HTTPException(status_code=404, detail="pair not in 250k-case sample")
-        raise HTTPException(status_code=404, detail="pair below gate")
+    if not center_rows:  # 게이트는 통과했지만 25만 건 샘플엔 안 잡힘 — 데이터가 낡은 게 아니라 표본 밖
+        raise HTTPException(status_code=404, detail="pair not in 250k-case sample")
 
     case_ids = [r[0] for r in center_rows]
-    placeholders = ",".join("?" for _ in case_ids)
 
     drug_rows = cur.execute(
-        f"SELECT ingredient, role_cod, caseid FROM kg_drug_case WHERE caseid IN ({placeholders}) "
+        "SELECT ingredient, role_cod, caseid FROM kg_drug_case WHERE caseid = ANY(?) "
         "AND ingredient <> ? AND role_cod IN ('PS','SS','I','C')",
-        case_ids + [ingredient],
+        [case_ids, ingredient],
     ).fetchall()
     suspect_cases: dict[str, set[str]] = {}
     comed_cases: dict[str, set[str]] = {}
     for name, role_cod, caseid in drug_rows:
         (comed_cases if role_cod == "C" else suspect_cases).setdefault(name, set()).add(caseid)
     drug_names = set(suspect_cases) | set(comed_cases)
+    # set 순회 순서는 파이썬 해시 시드에 좌우돼 동률 항목의 순서가 재시작마다 바뀐다(리뷰로 발견).
+    # 이름을 2차 정렬키로 둬 동률이어도 항상 같은 노드가 limit 안에 남게 한다.
     top_drugs = sorted(
         drug_names,
-        key=lambda name: len(suspect_cases.get(name, set()) | comed_cases.get(name, set())),
-        reverse=True,
+        key=lambda name: (-len(suspect_cases.get(name, set()) | comed_cases.get(name, set())), name),
     )[:limit]
 
     rx_rows = cur.execute(
-        f"SELECT DISTINCT pt, caseid FROM kg_case_event WHERE caseid IN ({placeholders}) AND pt <> ?",
-        case_ids + [pt],
+        "SELECT DISTINCT pt, caseid FROM kg_case_event WHERE caseid = ANY(?) AND pt <> ?",
+        [case_ids, pt],
     ).fetchall()
     reaction_cases: dict[str, set[str]] = {}
     for rx, caseid in rx_rows:
         reaction_cases.setdefault(rx, set()).add(caseid)
-    top_reactions = sorted(reaction_cases, key=lambda rx: len(reaction_cases[rx]), reverse=True)[:limit]
+    top_reactions = sorted(reaction_cases, key=lambda rx: (-len(reaction_cases[rx]), rx))[:limit]
 
     nodes = [
         GraphNode(id=f"ing::{ingredient}", type="ingredient", label=ingredient, is_center=True),

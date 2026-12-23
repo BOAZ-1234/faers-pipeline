@@ -585,9 +585,18 @@ function sigGraph(s){
 }
 let CY=null, GRAPH_SEQ=0;
 /* 실데이터: /graph API 결과를 cytoscape 엘리먼트로 변환 */
+const GRAPH_404_MSG={
+  'pair not found':'순위표에 없는 성분×반응입니다.',
+  'pair below gate':'신호 기준(a≥3, IC025>0)을 통과하지 못한 쌍입니다.',
+  'pair not in 250k-case sample':'게이트는 통과했지만, 관계 그래프가 쓰는 25만 건 샘플에는 이 쌍의 케이스가 없습니다.',
+};
 async function fetchGraph(s){
   const r=await fetch(API+'/graph?ingredient='+encodeURIComponent(s.raw.ingredient)+'&pt='+encodeURIComponent(s.raw.pt)+'&limit=12');
-  if(!r.ok) throw new Error('/graph '+r.status);
+  if(!r.ok){
+    let detail='';
+    try{ detail=(await r.json()).detail||''; }catch(e){}
+    throw new Error(GRAPH_404_MSG[detail]||('/graph '+r.status));
+  }
   return r.json();
 }
 /* 중심 약물·반응 두 허브를 좌/우에 두고, 관련 노드는 각자 허브에서 바깥쪽(서로 반대 방향)으로
@@ -673,11 +682,12 @@ async function renderGraph(s){
   if(!s.raw){ drawGraph(host,sigGraph(s),dark,'cose'); return; } // 오프라인 목업(MOCKSIG) 전용
   const seq=++GRAPH_SEQ;
   host.innerHTML='<div class="cy-msg">불러오는 중…</div>';
+  if(foot) foot.textContent=''; // 이전 신호의 "공유 N건" 안내문이 에러/빈 상태에 남지 않게 먼저 비운다
   let g;
   try{ g=await fetchGraph(s); }
   catch(e){
     if(seq!==GRAPH_SEQ) return; // 그 사이 다른 신호를 열었으면 버림
-    host.innerHTML='<div class="cy-msg">관계 그래프를 불러올 수 없습니다('+e.message+').</div>';
+    host.innerHTML='<div class="cy-msg">관계 그래프를 표시할 수 없습니다. '+e.message+'</div>';
     return;
   }
   if(seq!==GRAPH_SEQ) return;

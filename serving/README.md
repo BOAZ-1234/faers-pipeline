@@ -73,7 +73,7 @@ v5 C2(이전·frozen 보관)는 `.../serving/scoring_v2/dt=20261125/fct_signal_s
 | GET | `/pair?ingredient=&pt=` | 성분×PT 단일 쌍 |
 | GET | `/pt/context?ingredient=&pt=` | 같은 PT가 보고된 전체 성분 속에서 이 성분의 순위(건수·ic025) |
 | GET | `/cases?ingredient=&pt=&limit=` | 개별 신고 목록(최근 접수 순, ≤100). 신호 기준(a≥3, ic025>0) 통과 쌍만 |
-| GET | `/graph?ingredient=&pt=&limit=` | 성분×PT 관계 그래프 — 같은 신고에 함께 보고된 다른 약물·반응(≤50개씩). `kg_case`/`kg_case_event`/`kg_drug_case`(25만 건 샘플 케이스 우주) 기반이라 `/comeds` 전체 집계와 수치가 다를 수 있음 |
+| GET | `/graph?ingredient=&pt=&limit=` | 성분×PT 관계 그래프 — 같은 신고에 함께 보고된 다른 약물·반응(≤50개씩). `kg_case_event`/`kg_drug_case`(25만 건 샘플 케이스 우주) 기반이라 `/comeds` 전체 집계와 수치가 다를 수 있음 |
 | GET | `/drug/{ingredient}/profile` | 성분의 한국 허가 제품명(식약처) |
 | GET | `/timeline/pair?ingredient=&pt=` | 분기별 추이 + 최초 게이트 통과 시점 + (gold 양성이면) FDA 조치 대비 리드타임 |
 | GET | `/top` | 전체 상위 신호 (기본 `min_a=3`) |
