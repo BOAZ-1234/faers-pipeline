@@ -39,6 +39,10 @@ FILES: dict[str, str] = {
     "coreport_clusters.json": "inputs/coreport_clusters.json",
     # 개별 신고 목록(/cases). build_case_list.py 산출물.
     "case_list.parquet": "inputs/case_list.parquet",
+    # 관계 그래프(/graph) 전용 25만 건 샘플 케이스 우주.
+    "kg_case.parquet": "inputs/kg_case.parquet",
+    "kg_case_event.parquet": "inputs/kg_case_event.parquet",
+    "kg_drug_case.parquet": "inputs/kg_drug_case.parquet",
 }
 
 

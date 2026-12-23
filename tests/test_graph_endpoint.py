@@ -1,4 +1,4 @@
-"""/graph 엔드포인트 테스트 — 작은 가짜 case_list 로 실제 서빙 앱을 띄워 확인한다."""
+"""/graph 엔드포인트 테스트 — 작은 가짜 kg_* 샘플로 실제 서빙 앱을 띄워 확인한다."""
 
 from __future__ import annotations
 
@@ -20,34 +20,33 @@ def client(tmp_path_factory):
         "INSERT INTO s VALUES "
         "('acetaminophen', 'Nausea', 150, 1000, 5000, 100000, 1.0, 0.8, 1.4, 1.3, 100, 50), "
         "('acetaminophen', 'Odd/event', 2, 2, 2, 100000, 0.5, -1.0, 1.0, 1.0, 2, 0), "  # 게이트 미통과
-        "('metformin', 'Headache', 10, 10, 10, 100000, 0.9, 0.5, 1.2, 1.1, 10, 0)"  # 게이트 통과, case_list 없음
+        "('metformin', 'Headache', 10, 10, 10, 100000, 0.9, 0.5, 1.2, 1.1, 10, 0)"  # 게이트 통과, 25만건 샘플엔 없음
     )
     con.execute(f"COPY s TO '{path.as_posix()}' (FORMAT parquet)")
 
-    cases_path = path.with_name("case_list.parquet")
+    drug_case_path = path.with_name("kg_drug_case.parquet")
+    case_event_path = path.with_name("kg_case_event.parquet")
+
+    # case1·case2·case3 = acetaminophen×Nausea 중심 쌍의 케이스.
+    # case1·case2 는 ibuprofen 을 병용약(C)으로 공유, case1 은 aspirin 도 의심약(SS)으로 같이 적힘.
+    con.execute("CREATE TABLE dc(caseid VARCHAR, ingredient VARCHAR, role_cod VARCHAR)")
     con.execute(
-        "CREATE TABLE cl(ingredient VARCHAR, pt VARCHAR, total_cases INT, caseid VARCHAR, "
-        "report_dt VARCHAR, event_q VARCHAR, age DOUBLE, sex VARCHAR, country VARCHAR, role VARCHAR, "
-        "outcomes VARCHAR[], other_suspects VARCHAR[], n_other_suspects INT, "
-        "comeds VARCHAR[], n_comeds INT)"
+        "INSERT INTO dc VALUES "
+        "('case1', 'acetaminophen', 'PS'), ('case1', 'aspirin', 'SS'), ('case1', 'ibuprofen', 'C'), "
+        "('case2', 'acetaminophen', 'PS'), ('case2', 'ibuprofen', 'C'), "
+        "('case3', 'acetaminophen', 'PS')"
     )
-    # acetaminophen×Nausea 의 3개 신고. case1·case2 는 ibuprofen 을 공유(comed), case1 은 aspirin도 의심약 공유.
+    con.execute(f"COPY dc TO '{drug_case_path.as_posix()}' (FORMAT parquet)")
+
+    # case1 은 같은 신고에서 Nausea 외에 Dizziness 도 보고됨 → Nausea 의 관련 반응으로 떠야 함.
+    con.execute("CREATE TABLE ce(caseid VARCHAR, pt VARCHAR)")
     con.execute(
-        "INSERT INTO cl VALUES "
-        "('acetaminophen', 'Nausea', 3, 'case1', '2024-01-03', '2024Q1', 50, 'F', 'KR', 'PS', "
-        " [], ['aspirin'], 1, ['ibuprofen'], 1), "
-        "('acetaminophen', 'Nausea', 3, 'case2', '2024-01-02', '2024Q1', 40, 'M', 'KR', 'PS', "
-        " [], [], 0, ['ibuprofen'], 1), "
-        "('acetaminophen', 'Nausea', 3, 'case3', '2024-01-01', '2024Q1', 30, 'F', 'KR', 'PS', "
-        " [], [], 0, [], 0)"
+        "INSERT INTO ce VALUES "
+        "('case1', 'Nausea'), ('case1', 'Dizziness'), "
+        "('case2', 'Nausea'), "
+        "('case3', 'Nausea')"
     )
-    # case1 은 다른 (ingredient, pt) 로도 샘플에 잡혀 있다 → Nausea 의 관련 반응으로 Dizziness 가 나와야 함.
-    con.execute(
-        "INSERT INTO cl VALUES "
-        "('aspirin', 'Dizziness', 1, 'case1', '2024-01-03', '2024Q1', 50, 'F', 'KR', 'SS', "
-        " [], [], 0, [], 0)"
-    )
-    con.execute(f"COPY cl TO '{cases_path.as_posix()}' (FORMAT parquet)")
+    con.execute(f"COPY ce TO '{case_event_path.as_posix()}' (FORMAT parquet)")
     con.close()
 
     from serving import app as serving_app
@@ -55,7 +54,10 @@ def client(tmp_path_factory):
     mp = pytest.MonkeyPatch()
     mp.setattr(serving_app, "SOURCE", str(path))
     mp.setattr(serving_app, "RESOLUTION_SOURCE", "")
-    mp.setattr(serving_app, "CASE_LIST_SOURCE", str(cases_path))
+    mp.setattr(serving_app, "CASE_LIST_SOURCE", "")
+    mp.setattr(serving_app, "KG_DRUG_CASE_SOURCE", str(drug_case_path))
+    mp.setattr(serving_app, "KG_CASE_EVENT_SOURCE", str(case_event_path))
+    mp.setattr(serving_app, "KG_CASE_SOURCE", "")
     mp.setattr(serving_app, "KFDA_SOURCE", "")
     with testclient.TestClient(serving_app.app) as c:
         yield c
@@ -113,8 +115,8 @@ def test_graph_unknown_pair_is_404(client):
     assert r.json()["detail"] == "pair not found"
 
 
-def test_graph_stale_case_list_is_503(client):
-    # 신호 기준(a>=3, ic025>0)은 통과했는데 case_list 에는 없는 쌍 = 목록 파일이 순위표보다 옛것.
+def test_graph_pair_outside_kg_sample_is_404(client):
+    # 신호 기준(a>=3, ic025>0)은 통과했는데 25만 건 샘플(kg_*)엔 안 잡히는 쌍.
     r = client.get("/graph", params={"ingredient": "metformin", "pt": "Headache"})
-    assert r.status_code == 503
-    assert r.json()["detail"] == "case_list out of date"
+    assert r.status_code == 404
+    assert r.json()["detail"] == "pair not in 250k-case sample"

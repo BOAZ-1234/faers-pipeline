@@ -55,6 +55,10 @@ COREPORT_SOURCE = os.environ.get("FAERS_COREPORT_SOURCE", DEFAULT_COREPORT)
 KFDA_SOURCE = os.environ.get("FAERS_KFDA_SOURCE", str(DATA_DIR / "kfda_product_ingredient.csv"))
 # 개별 신고 목록(에이전트 ⑦). build_case_list.py 산출물 — 커서 메모리에 올리지 않고 파일에서 바로 읽는다.
 CASE_LIST_SOURCE = os.environ.get("FAERS_CASE_LIST_SOURCE", str(DATA_DIR / "case_list.parquet"))
+# 관계 그래프(/graph) 전용 25만 건 샘플 케이스 우주. caseid 전수가 아니라 이 샘플 안에서만 집계한다.
+KG_CASE_SOURCE = os.environ.get("FAERS_KG_CASE_SOURCE", str(DATA_DIR / "kg_case.parquet"))
+KG_CASE_EVENT_SOURCE = os.environ.get("FAERS_KG_CASE_EVENT_SOURCE", str(DATA_DIR / "kg_case_event.parquet"))
+KG_DRUG_CASE_SOURCE = os.environ.get("FAERS_KG_DRUG_CASE_SOURCE", str(DATA_DIR / "kg_drug_case.parquet"))
 
 # 정렬 허용 컬럼 (화이트리스트 — 문자열 포맷 주입 방지)
 ORDERABLE = {
@@ -236,7 +240,10 @@ async def lifespan(app: FastAPI):
     # EC2(faers-ec2-role)에서 띄우면 키 주입 없이 프라이빗 버킷을 읽는다.
     need_s3 = any(
         s and s.startswith("s3://")
-        for s in (SOURCE, RESOLUTION_SOURCE, KFDA_SOURCE, CASE_LIST_SOURCE)
+        for s in (
+            SOURCE, RESOLUTION_SOURCE, KFDA_SOURCE, CASE_LIST_SOURCE,
+            KG_CASE_SOURCE, KG_CASE_EVENT_SOURCE, KG_DRUG_CASE_SOURCE,
+        )
     )
     if need_s3:
         region = os.environ.get("FAERS_S3_REGION", "ap-northeast-2")
@@ -288,6 +295,12 @@ async def lifespan(app: FastAPI):
          "    len(list_filter(ings, lambda y: starts_with(x, y || ' '))) = 0)) AS n_ing FROM p"),
         ("case_list", CASE_LIST_SOURCE,
          "CREATE VIEW case_list AS SELECT * FROM read_parquet('{src}')"),
+        ("kg_case", KG_CASE_SOURCE,
+         "CREATE VIEW kg_case AS SELECT * FROM read_parquet('{src}')"),
+        ("kg_case_event", KG_CASE_EVENT_SOURCE,
+         "CREATE VIEW kg_case_event AS SELECT * FROM read_parquet('{src}')"),
+        ("kg_drug_case", KG_DRUG_CASE_SOURCE,
+         "CREATE VIEW kg_drug_case AS SELECT * FROM read_parquet('{src}')"),
     ):
         try:
             con.execute(ddl.format(src=src.replace("'", "''")))
@@ -575,37 +588,43 @@ def graph(
 ) -> Graph:
     """성분×PT 중심의 관계 그래프 — 같은 신고에 함께 보고된 다른 약물·반응.
 
-    case_list(/cases 의 원천)를 재사용한다. 별도 그래프 DB를 만들지 않음.
-    관련 약물은 그 신고의 other_suspects·comeds 컬럼(원천 그대로 — 성분 해소 실패 시 원문 표기가
-    섞일 수 있음)에서, 관련 반응은 같은 caseid 를 가진 case_list 의 다른 행(pt)에서 모은다.
-    엣지 weight = 중심 쌍과 공유하는 caseid 수. case_list 자체가 쌍당 최근 접수 최대 100건
-    샘플이라 /comeds 같은 전체 집계와 수치가 다를 수 있다(caveat 로 명시).
+    kg_drug_case·kg_case_event(둘 다 caseid 로 조인되는 25만 건 샘플 케이스 우주) 를 쓴다.
+    전체 FAERS 전수가 아니라 이 고정 샘플 안에서만 집계하므로 /comeds 같은 전체 집계와
+    수치가 다를 수 있다(caveat 로 명시). 중심 쌍은 ingredient 가 PS/SS(의심약)로 적힌
+    케이스 중 pt 도 같이 보고된 것. 관련 약물은 그 케이스들의 다른 성분(PS/SS/I=의심,
+    C=병용), 관련 반응은 같은 케이스의 다른 PT.
     """
     cur = _cur()
-    _require(cur, "case_list")
-    rows = cur.execute(
-        "SELECT caseid, other_suspects, comeds FROM case_list WHERE ingredient = ? AND pt = ?",
+    _require(cur, "kg_drug_case")
+    _require(cur, "kg_case_event")
+    center_rows = cur.execute(
+        "SELECT DISTINCT d.caseid FROM kg_drug_case d JOIN kg_case_event e USING (caseid) "
+        "WHERE d.ingredient = ? AND d.role_cod IN ('PS','SS') AND e.pt = ?",
         [ingredient, pt],
     ).fetchall()
-    if not rows:
+    if not center_rows:
         gated = cur.execute(
             "SELECT a >= 3 AND ic025 > 0 FROM signals WHERE ingredient = ? AND pt = ? LIMIT 1",
             [ingredient, pt],
         ).fetchone()
         if gated is None:
             raise HTTPException(status_code=404, detail="pair not found")
-        if gated[0]:
-            raise HTTPException(status_code=503, detail="case_list out of date")
+        if gated[0]:  # 게이트는 통과했지만 25만 건 샘플엔 안 잡힘 — 데이터가 낡은 게 아니라 표본 밖
+            raise HTTPException(status_code=404, detail="pair not in 250k-case sample")
         raise HTTPException(status_code=404, detail="pair below gate")
 
-    case_ids = [r[0] for r in rows]
+    case_ids = [r[0] for r in center_rows]
+    placeholders = ",".join("?" for _ in case_ids)
+
+    drug_rows = cur.execute(
+        f"SELECT ingredient, role_cod, caseid FROM kg_drug_case WHERE caseid IN ({placeholders}) "
+        "AND ingredient <> ? AND role_cod IN ('PS','SS','I','C')",
+        case_ids + [ingredient],
+    ).fetchall()
     suspect_cases: dict[str, set[str]] = {}
     comed_cases: dict[str, set[str]] = {}
-    for caseid, suspects, comeds in rows:
-        for name in suspects or []:
-            suspect_cases.setdefault(name, set()).add(caseid)
-        for name in comeds or []:
-            comed_cases.setdefault(name, set()).add(caseid)
+    for name, role_cod, caseid in drug_rows:
+        (comed_cases if role_cod == "C" else suspect_cases).setdefault(name, set()).add(caseid)
     drug_names = set(suspect_cases) | set(comed_cases)
     top_drugs = sorted(
         drug_names,
@@ -613,9 +632,8 @@ def graph(
         reverse=True,
     )[:limit]
 
-    placeholders = ",".join("?" for _ in case_ids)
     rx_rows = cur.execute(
-        f"SELECT DISTINCT pt, caseid FROM case_list WHERE caseid IN ({placeholders}) AND pt <> ?",
+        f"SELECT DISTINCT pt, caseid FROM kg_case_event WHERE caseid IN ({placeholders}) AND pt <> ?",
         case_ids + [pt],
     ).fetchall()
     reaction_cases: dict[str, set[str]] = {}
@@ -643,7 +661,7 @@ def graph(
 
     return Graph(
         nodes=nodes, edges=edges, sample_cases=len(case_ids),
-        caveat=f"최근 접수 샘플 최대 {len(case_ids)}건 기준 — 전체 집계(/comeds 등)와 차이가 있을 수 있음",
+        caveat=f"25만 건 샘플 케이스 기준(공유 {len(case_ids)}건) — 전체 집계(/comeds 등)와 차이가 있을 수 있음",
     )
 
 
