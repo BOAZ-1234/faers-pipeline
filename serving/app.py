@@ -55,6 +55,9 @@ COREPORT_SOURCE = os.environ.get("FAERS_COREPORT_SOURCE", DEFAULT_COREPORT)
 KFDA_SOURCE = os.environ.get("FAERS_KFDA_SOURCE", str(DATA_DIR / "kfda_product_ingredient.csv"))
 # 개별 신고 목록(에이전트 ⑦). build_case_list.py 산출물 — 커서 메모리에 올리지 않고 파일에서 바로 읽는다.
 CASE_LIST_SOURCE = os.environ.get("FAERS_CASE_LIST_SOURCE", str(DATA_DIR / "case_list.parquet"))
+# 관계 그래프(/graph) 전용 25만 건 샘플 케이스 우주. caseid 전수가 아니라 이 샘플 안에서만 집계한다.
+KG_CASE_EVENT_SOURCE = os.environ.get("FAERS_KG_CASE_EVENT_SOURCE", str(DATA_DIR / "kg_case_event.parquet"))
+KG_DRUG_CASE_SOURCE = os.environ.get("FAERS_KG_DRUG_CASE_SOURCE", str(DATA_DIR / "kg_drug_case.parquet"))
 # 분기별 스냅샷 패널(에이전트 ② signal_timeline 원천) + FDA 조치 정답(리드타임 계산용). 둘 다 선택 —
 # 없으면 /timeline/pair 는 503(panel) 또는 lead_quarters 가 항상 null(gold).
 PANEL_SOURCE = os.environ.get("FAERS_PANEL_SOURCE", str(DATA_DIR / "panel_all.parquet"))
@@ -219,6 +222,28 @@ class DrugProfile(BaseModel):
     n_kr_products: int
 
 
+class GraphNode(BaseModel):
+    id: str                 # "ing::<name>" 또는 "pt::<name>" (타입 섞여도 겹치지 않게)
+    type: Literal["ingredient", "pt"]
+    label: str
+    is_center: bool         # 선택한 성분×PT 두 노드만 true
+
+
+class GraphEdge(BaseModel):
+    source: str              # GraphNode.id
+    target: str
+    weight: int              # 공유 케이스 수(= 관계 강도)
+    kind: Literal["signal", "comedication", "co_reaction"]
+    role: Optional[Literal["suspect", "concomitant", "both"]] = None  # kind=comedication 만
+
+
+class Graph(BaseModel):
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    sample_cases: int        # 25만 건 샘플 안에서 이 쌍이 가진 케이스 수(상한 없음 — 쌍마다 다름)
+    caveat: str
+
+
 class QuarterPoint(BaseModel):
     q: int                  # 선형 분기 인덱스 = year*4 + (분기-1) (scoring.pit.quarter_index 와 동일 인코딩)
     quarter_label: str      # 사람이 읽는 표기 (예: "2016Q2")
@@ -255,6 +280,7 @@ async def lifespan(app: FastAPI):
         s and s.startswith("s3://")
         for s in (
             SOURCE, RESOLUTION_SOURCE, KFDA_SOURCE, CASE_LIST_SOURCE,
+            KG_CASE_EVENT_SOURCE, KG_DRUG_CASE_SOURCE,
             PANEL_SOURCE, GOLD_SOURCE, COMEDS_SOURCE,
         )
     )
@@ -314,6 +340,10 @@ async def lifespan(app: FastAPI):
          "    len(list_filter(ings, lambda y: starts_with(x, y || ' '))) = 0)) AS n_ing FROM p"),
         ("case_list", CASE_LIST_SOURCE,
          "CREATE VIEW case_list AS SELECT * FROM read_parquet('{src}')"),
+        ("kg_case_event", KG_CASE_EVENT_SOURCE,
+         "CREATE VIEW kg_case_event AS SELECT * FROM read_parquet('{src}')"),
+        ("kg_drug_case", KG_DRUG_CASE_SOURCE,
+         "CREATE VIEW kg_drug_case AS SELECT * FROM read_parquet('{src}')"),
         ("comeds", COMEDS_SOURCE,
          "CREATE VIEW comeds AS SELECT * FROM read_parquet('{src}')"),
     ):
@@ -669,6 +699,94 @@ def cases(
             raise HTTPException(status_code=503, detail="case_list out of date")
         raise HTTPException(status_code=404, detail="pair below gate")
     return CaseList(total_cases=rows[0]["total_cases"], cases=[CaseRow(**r) for r in rows])
+
+
+@app.get("/graph", response_model=Graph)
+def graph(
+    ingredient: str = Query(..., description="성분명"),
+    pt: str = Query(..., description="이상반응(PT)"),
+    limit: int = Query(15, ge=1, le=50, description="관련 약물·반응 각각 최대 노드 수"),
+) -> Graph:
+    """성분×PT 중심의 관계 그래프 — 같은 신고에 함께 보고된 다른 약물·반응.
+
+    kg_drug_case·kg_case_event(둘 다 caseid 로 조인되는 25만 건 샘플 케이스 우주) 를 쓴다.
+    전체 FAERS 전수가 아니라 이 고정 샘플 안에서만 집계하므로 /comeds 같은 전체 집계와
+    수치가 다를 수 있다(caveat 로 명시). 중심 쌍은 ingredient 가 PS/SS(의심약)로 적힌
+    케이스 중 pt 도 같이 보고된 것. 관련 약물은 그 케이스들의 다른 성분(PS/SS/I=의심,
+    C=병용), 관련 반응은 같은 케이스의 다른 PT.
+    """
+    cur = _cur()
+    _require(cur, "kg_drug_case")
+    _require(cur, "kg_case_event")
+    # 게이트는 샘플에 케이스가 있는지와 무관하게 먼저 본다 — 순서를 바꾸면 게이트 미통과 쌍도
+    # (25만 건 샘플에 우연히 케이스가 있다는 이유만으로) signal 엣지가 나가는 버그가 된다.
+    gated = cur.execute(
+        "SELECT a >= 3 AND ic025 > 0 FROM signals WHERE ingredient = ? AND pt = ? LIMIT 1",
+        [ingredient, pt],
+    ).fetchone()
+    if gated is None:
+        raise HTTPException(status_code=404, detail="pair not found")
+    if not gated[0]:
+        raise HTTPException(status_code=404, detail="pair below gate")
+
+    center_rows = cur.execute(
+        "SELECT DISTINCT d.caseid FROM kg_drug_case d JOIN kg_case_event e USING (caseid) "
+        "WHERE d.ingredient = ? AND d.role_cod IN ('PS','SS') AND e.pt = ?",
+        [ingredient, pt],
+    ).fetchall()
+    if not center_rows:  # 게이트는 통과했지만 25만 건 샘플엔 안 잡힘 — 데이터가 낡은 게 아니라 표본 밖
+        raise HTTPException(status_code=404, detail="pair not in 250k-case sample")
+
+    case_ids = [r[0] for r in center_rows]
+
+    drug_rows = cur.execute(
+        "SELECT ingredient, role_cod, caseid FROM kg_drug_case WHERE caseid = ANY(?) "
+        "AND ingredient <> ? AND role_cod IN ('PS','SS','I','C')",
+        [case_ids, ingredient],
+    ).fetchall()
+    suspect_cases: dict[str, set[str]] = {}
+    comed_cases: dict[str, set[str]] = {}
+    for name, role_cod, caseid in drug_rows:
+        (comed_cases if role_cod == "C" else suspect_cases).setdefault(name, set()).add(caseid)
+    drug_names = set(suspect_cases) | set(comed_cases)
+    # set 순회 순서는 파이썬 해시 시드에 좌우돼 동률 항목의 순서가 재시작마다 바뀐다(리뷰로 발견).
+    # 이름을 2차 정렬키로 둬 동률이어도 항상 같은 노드가 limit 안에 남게 한다.
+    top_drugs = sorted(
+        drug_names,
+        key=lambda name: (-len(suspect_cases.get(name, set()) | comed_cases.get(name, set())), name),
+    )[:limit]
+
+    rx_rows = cur.execute(
+        "SELECT DISTINCT pt, caseid FROM kg_case_event WHERE caseid = ANY(?) AND pt <> ?",
+        [case_ids, pt],
+    ).fetchall()
+    reaction_cases: dict[str, set[str]] = {}
+    for rx, caseid in rx_rows:
+        reaction_cases.setdefault(rx, set()).add(caseid)
+    top_reactions = sorted(reaction_cases, key=lambda rx: (-len(reaction_cases[rx]), rx))[:limit]
+
+    nodes = [
+        GraphNode(id=f"ing::{ingredient}", type="ingredient", label=ingredient, is_center=True),
+        GraphNode(id=f"pt::{pt}", type="pt", label=pt, is_center=True),
+    ]
+    edges = [GraphEdge(source=f"ing::{ingredient}", target=f"pt::{pt}",
+                        weight=len(case_ids), kind="signal")]
+    for name in top_drugs:
+        both = suspect_cases.get(name, set()) | comed_cases.get(name, set())
+        role = "both" if (name in suspect_cases and name in comed_cases) else (
+            "suspect" if name in suspect_cases else "concomitant")
+        nodes.append(GraphNode(id=f"ing::{name}", type="ingredient", label=name, is_center=False))
+        edges.append(GraphEdge(source=f"ing::{ingredient}", target=f"ing::{name}",
+                                weight=len(both), kind="comedication", role=role))
+    for rx in top_reactions:
+        nodes.append(GraphNode(id=f"pt::{rx}", type="pt", label=rx, is_center=False))
+        edges.append(GraphEdge(source=f"pt::{pt}", target=f"pt::{rx}",
+                                weight=len(reaction_cases[rx]), kind="co_reaction"))
+
+    return Graph(
+        nodes=nodes, edges=edges, sample_cases=len(case_ids),
+        caveat=f"25만 건 샘플 케이스 기준(공유 {len(case_ids)}건) — 전체 집계(/comeds 등)와 차이가 있을 수 있음",
+    )
 
 
 @app.get("/comeds", response_model=Comeds)
