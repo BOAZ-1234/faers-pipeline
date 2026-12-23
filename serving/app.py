@@ -561,8 +561,15 @@ def timeline_pair(
     trend = None
     tail = series[-4:]
     if len(tail) >= 2:
-        delta = tail[-1].a - tail[0].a
-        trend = "increasing" if delta > 0 else "decreasing" if delta < 0 else "flat"
+        # 끝점 2개만 비교하면 중간에 꺾인 추세(예: [1,20,5,2] — 정점 후 하락)를 끝값이 더 크다는
+        # 이유만으로 increasing 으로 잘못 분류한다. 구간 전체의 최소자승 기울기 부호로 판단한다.
+        n = len(tail)
+        mean_x = (n - 1) / 2
+        mean_y = sum(p.a for p in tail) / n
+        num = sum((i - mean_x) * (p.a - mean_y) for i, p in enumerate(tail))
+        den = sum((i - mean_x) ** 2 for i in range(n))
+        slope = num / den
+        trend = "increasing" if slope > 0 else "decreasing" if slope < 0 else "flat"
     lead_quarters = None
     if first_q is not None and cur.execute(
         "SELECT count(*) FROM information_schema.tables WHERE table_name = 'gold'"

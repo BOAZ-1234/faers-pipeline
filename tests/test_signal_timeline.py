@@ -42,6 +42,12 @@ def client(tmp_path_factory):
         ("drugB", "Headache", 8040, 4.0, 0.5),
         ("drugC", "Dizziness", 8020, 1.0, -2.0),
         ("drugC", "Dizziness", 8021, 2.0, -0.5),
+        # drugD×Vomiting: 정점(8033) 찍고 꺾여 내려오는 추세. 끝점만 비교하면(2 > 1) increasing 으로
+        # 잘못 분류되지만, 전체 구간은 하락 쪽이라 decreasing 이어야 한다(PR#90 리뷰로 발견된 버그).
+        ("drugD", "Vomiting", 8032, 1.0, 1.0),
+        ("drugD", "Vomiting", 8033, 20.0, 1.0),
+        ("drugD", "Vomiting", 8034, 5.0, 1.0),
+        ("drugD", "Vomiting", 8035, 2.0, 1.0),
     ]
     for ing, pt, q, a, ic in rows:
         con.execute(
@@ -100,3 +106,11 @@ def test_unknown_pair_is_no_data(client):
     out = signal_timeline("no-such-drug", "Nausea", client)
     assert out.status == "no_data"
     assert out.data is None
+
+
+def test_trend_uses_whole_window_not_just_endpoints(client):
+    # a = [1, 20, 5, 2] — 끝값(2)이 첫값(1)보다 커서 끝점만 비교하면 increasing 이 나오지만,
+    # 정점 후 하락한 구간이라 실제로는 decreasing 이어야 한다.
+    out = signal_timeline("drugD", "Vomiting", client)
+    assert out.status == "success"
+    assert out.data["trend"] == "decreasing"
