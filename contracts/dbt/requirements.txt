@@ -1,0 +1,4 @@
+# -*- coding: utf-8 -*-
+dbt-core==1.12.4
+dbt-duckdb==1.11.0
+duckdb==1.5.5   # 고정하지 않으면 2.x가 깔린다
