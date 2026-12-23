@@ -26,8 +26,10 @@ def client(tmp_path_factory):
     con.execute("INSERT INTO s VALUES ('drugA','Nausea',10,10,10,1000,1.0,2.0,1.5,1.4,5,5)")
     con.execute(f"COPY s TO '{signals_path.as_posix()}' (FORMAT parquet)")
 
-    # 분기 패널. drugA×Nausea: 8032(a=1,ic025=-1, 게이트 미통과) -> 8033(a=5,ic025=1.2, 최초 통과)
-    # -> 8034(a=8,ic025=2.0) -> 8035(a=12,ic025=2.5, 증가 추세).
+    # 분기 패널. a 는 그 체크포인트까지의 **누적** 건수다(panel_all.parquet 실데이터 확인 —
+    # 마지막 체크포인트 a 가 fct_signal_scores 전체 기간 a 와 일치, 그래서 당연히 감소하지 않는다).
+    # drugA×Nausea: 8032(a=1,ic025=-1, 게이트 미통과) -> 8033(a=4,ic025=1.2, 최초 통과)
+    # -> 8034(a=10,ic025=2.0) -> 8035(a=25,ic025=2.5). 신규 건수(차분) 3→6→15 로 갈수록 느니까 증가 추세.
     # drugB×Headache: 한 분기뿐이라 추세 판단 불가(점 1개).
     # drugC×Dizziness: 게이트를 한 번도 못 넘음(ic025 계속 0 이하).
     con.execute(
@@ -36,18 +38,20 @@ def client(tmp_path_factory):
     )
     rows = [
         ("drugA", "Nausea", 8032, 1.0, -1.0),
-        ("drugA", "Nausea", 8033, 5.0, 1.2),
-        ("drugA", "Nausea", 8034, 8.0, 2.0),
-        ("drugA", "Nausea", 8035, 12.0, 2.5),
+        ("drugA", "Nausea", 8033, 4.0, 1.2),
+        ("drugA", "Nausea", 8034, 10.0, 2.0),
+        ("drugA", "Nausea", 8035, 25.0, 2.5),
         ("drugB", "Headache", 8040, 4.0, 0.5),
         ("drugC", "Dizziness", 8020, 1.0, -2.0),
         ("drugC", "Dizziness", 8021, 2.0, -0.5),
-        # drugD×Vomiting: 정점(8033) 찍고 꺾여 내려오는 추세. 끝점만 비교하면(2 > 1) increasing 으로
-        # 잘못 분류되지만, 전체 구간은 하락 쪽이라 decreasing 이어야 한다(PR#90 리뷰로 발견된 버그).
-        ("drugD", "Vomiting", 8032, 1.0, 1.0),
-        ("drugD", "Vomiting", 8033, 20.0, 1.0),
-        ("drugD", "Vomiting", 8034, 5.0, 1.0),
-        ("drugD", "Vomiting", 8035, 2.0, 1.0),
+        # drugD×Vomiting: 누적 a=[10,60,80,85] 자체는 끝까지 감소하지 않는다(누적이라 당연함) —
+        # 그런데 신규 건수(차분) 는 50->20->5 로 계속 줄고 있다. a 자체의 기울기로 판단하면 누적은
+        # 절대 음수가 될 수 없어 영원히 increasing/flat 만 나오는 버그(PR#90 리뷰로 발견)를,
+        # 차분의 기울기로 판단해야 여기서 decreasing 이 나온다.
+        ("drugD", "Vomiting", 8032, 10.0, 1.0),
+        ("drugD", "Vomiting", 8033, 60.0, 1.0),
+        ("drugD", "Vomiting", 8034, 80.0, 1.0),
+        ("drugD", "Vomiting", 8035, 85.0, 1.0),
     ]
     for ing, pt, q, a, ic in rows:
         con.execute(
@@ -85,6 +89,7 @@ def test_first_gate_and_leadtime_from_gold(client):
     assert out.data["trend"] == "increasing"
     assert len(out.data["series"]) == 4
     assert out.sources[0].type == "internal"
+    assert any("누적" in c for c in out.caveats)
 
 
 def test_single_quarter_has_no_trend(client):
@@ -108,9 +113,10 @@ def test_unknown_pair_is_no_data(client):
     assert out.data is None
 
 
-def test_trend_uses_whole_window_not_just_endpoints(client):
-    # a = [1, 20, 5, 2] — 끝값(2)이 첫값(1)보다 커서 끝점만 비교하면 increasing 이 나오지만,
-    # 정점 후 하락한 구간이라 실제로는 decreasing 이어야 한다.
+def test_trend_uses_deltas_not_the_cumulative_value_itself(client):
+    # 누적 a = [10, 60, 80, 85] 는 끝까지 감소하지 않지만(누적이라 당연함), 구간별 신규 건수는
+    # 50 -> 20 -> 5 로 계속 줄어든다. a 자체의 기울기로 판단하면 누적값은 절대 음수가 될 수 없어
+    # decreasing 이 영원히 나올 수 없는 버그였다(PR#90 리뷰) — 차분 기준으로는 decreasing 이 맞다.
     out = signal_timeline("drugD", "Vomiting", client)
     assert out.status == "success"
     assert out.data["trend"] == "decreasing"

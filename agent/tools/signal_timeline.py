@@ -14,7 +14,7 @@ from agent.tools._serving import query
 class QuarterPoint(BaseModel):
     q: int
     quarter_label: str
-    a: float
+    a: float  # 그 체크포인트까지의 누적 건수(분기별 신규 건수가 아님)
     ic025: Optional[float]
 
 
@@ -36,6 +36,7 @@ def _caveats(d: SignalTimeline) -> list[str]:
         out.append("분기 데이터 2개 미만 — 추세 판단 불가")
     out.append("Q 는 선형 분기 인덱스(year*4+quarter-1) — 뺄셈이 분기 수 차이")
     out.append("패널 체크포인트가 분기별이 아니라 연 1회(매년 Q1) — first_q·lead_quarters 는 최대 3분기 오차")
+    out.append("series[].a 는 그 체크포인트까지의 누적 건수 — trend 는 인접 체크포인트 차분(신규 건수)의 기울기")
     out.append("caseversion 을 분기별이 아니라 전체 최신 1회로 근사 — 리드타임이 과대 추정일 수 있음")
     return out
 

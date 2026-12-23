@@ -222,7 +222,7 @@ class DrugProfile(BaseModel):
 class QuarterPoint(BaseModel):
     q: int                  # 선형 분기 인덱스 = year*4 + (분기-1) (scoring.pit.quarter_index 와 동일 인코딩)
     quarter_label: str      # 사람이 읽는 표기 (예: "2016Q2")
-    a: float
+    a: float                 # 이 체크포인트까지의 누적 공동보고 건수(분기별 신규 건수가 아님)
     ic025: Optional[float]
 
 
@@ -230,7 +230,7 @@ class SignalTimeline(BaseModel):
     series: list[QuarterPoint]
     first_q: Optional[int]           # 게이트(a>=3, ic025>0) 최초 통과 분기. 한 번도 없으면 null
     first_quarter_label: Optional[str]
-    trend: Optional[Literal["increasing", "decreasing", "flat"]]  # 최근 4분기 a 기울기 부호
+    trend: Optional[Literal["increasing", "decreasing", "flat"]]  # 최근 체크포인트 구간별 신규 건수(누적 a의 1차 차분) 기울기 부호
     lead_quarters: Optional[int]     # action_q - first_q. gold 양성이 아니거나 게이트 미통과면 null
 
 
@@ -565,13 +565,15 @@ def timeline_pair(
     ingredient: str = Query(..., description="성분명"),
     pt: str = Query(..., description="이상반응(PT)"),
 ) -> SignalTimeline:
-    """성분×PT 의 분기별 추이 + 최초 게이트 통과 시점 + (gold 양성이면) FDA 조치 대비 리드타임.
+    """성분×PT 의 체크포인트별 추이 + 최초 게이트 통과 시점 + (gold 양성이면) FDA 조치 대비 리드타임.
 
-    게이트는 /top·/signals 와 동일(a>=3, ic025>0). trend 는 마지막 최대 4개 분기점의 a
-    증감 부호(점 2개 미만이면 null). lead_quarters = action_q - first_q — 게이트를 한 번도
-    못 넘었거나 gold 양성이 아니면 null(그 자체로 '탐지 못함'이 아니라 '리드타임 계산 불가').
-    panel_all.parquet 은 분기별이 아니라 연 1회(매년 Q1) 체크포인트라, first_q·lead_quarters 는
-    최대 3분기 오차를 가질 수 있다.
+    게이트는 /top·/signals 와 동일(a>=3, ic025>0). series[].a 는 그 체크포인트까지의 **누적**
+    공동보고 건수다(panel_all.parquet 자체가 누적 집계 — 마지막 체크포인트의 a·ic025 가
+    fct_signal_scores 의 전체 기간 값과 일치하는 것으로 확인됨). 누적값 자체는 감소할 수
+    없으므로, trend 는 마지막 최대 4개 체크포인트 구간의 **1차 차분(그 구간의 신규 건수)**
+    증감 부호로 판단한다(차분이 1개뿐이면 그 부호, 점 2개 미만이면 null). panel_all.parquet
+    은 분기별이 아니라 연 1회(매년 Q1) 체크포인트라, "최근 4개"는 최근 4분기가 아니라
+    최근 4개 연도 지점(대략 3~4년)이고, first_q·lead_quarters 는 최대 3분기 오차를 가질 수 있다.
     """
     cur = _cur()
     _require(cur, "panel")
@@ -587,14 +589,20 @@ def timeline_pair(
     trend = None
     tail = series[-4:]
     if len(tail) >= 2:
-        # 끝점 2개만 비교하면 중간에 꺾인 추세(예: [1,20,5,2] — 정점 후 하락)를 끝값이 더 크다는
-        # 이유만으로 increasing 으로 잘못 분류한다. 구간 전체의 최소자승 기울기 부호로 판단한다.
-        n = len(tail)
-        mean_x = (n - 1) / 2
-        mean_y = sum(p.a for p in tail) / n
-        num = sum((i - mean_x) * (p.a - mean_y) for i, p in enumerate(tail))
-        den = sum((i - mean_x) ** 2 for i in range(n))
-        slope = num / den
+        # series[].a 는 누적 건수라 그 자체의 기울기는 절대 음수가 될 수 없다(누적값은 감소하지
+        # 않는다 — 마지막 체크포인트의 a 가 fct_signal_scores 전체 기간 a 와 일치하는 것으로 확인).
+        # 그래서 인접 체크포인트 간 1차 차분(그 구간의 신규 건수)을 구하고, 그 차분들의 기울기
+        # 부호로 추세를 판단한다. 차분이 1개뿐이면(체크포인트 2개) 그 부호를 그대로 쓴다.
+        deltas = [tail[i].a - tail[i - 1].a for i in range(1, len(tail))]
+        n = len(deltas)
+        if n == 1:
+            slope = deltas[0]
+        else:
+            mean_x = (n - 1) / 2
+            mean_y = sum(deltas) / n
+            num = sum((i - mean_x) * (d - mean_y) for i, d in enumerate(deltas))
+            den = sum((i - mean_x) ** 2 for i in range(n))
+            slope = num / den
         trend = "increasing" if slope > 0 else "decreasing" if slope < 0 else "flat"
     lead_quarters = None
     if first_q is not None and cur.execute(
