@@ -195,6 +195,28 @@ class DrugProfile(BaseModel):
     n_kr_products: int
 
 
+class GraphNode(BaseModel):
+    id: str                 # "ing::<name>" 또는 "pt::<name>" (타입 섞여도 겹치지 않게)
+    type: Literal["ingredient", "pt"]
+    label: str
+    is_center: bool         # 선택한 성분×PT 두 노드만 true
+
+
+class GraphEdge(BaseModel):
+    source: str              # GraphNode.id
+    target: str
+    weight: int              # 공유 케이스 수(= 관계 강도)
+    kind: Literal["signal", "comedication", "co_reaction"]
+    role: Optional[Literal["suspect", "concomitant", "both"]] = None  # kind=comedication 만
+
+
+class Graph(BaseModel):
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    sample_cases: int        # 중심 쌍에서 쓴 케이스 수(<=100 샘플)
+    caveat: str
+
+
 class Stats(BaseModel):
     rows: int
     ingredients: int
@@ -543,6 +565,86 @@ def cases(
             raise HTTPException(status_code=503, detail="case_list out of date")
         raise HTTPException(status_code=404, detail="pair below gate")
     return CaseList(total_cases=rows[0]["total_cases"], cases=[CaseRow(**r) for r in rows])
+
+
+@app.get("/graph", response_model=Graph)
+def graph(
+    ingredient: str = Query(..., description="성분명"),
+    pt: str = Query(..., description="이상반응(PT)"),
+    limit: int = Query(15, ge=1, le=50, description="관련 약물·반응 각각 최대 노드 수"),
+) -> Graph:
+    """성분×PT 중심의 관계 그래프 — 같은 신고에 함께 보고된 다른 약물·반응.
+
+    case_list(/cases 의 원천)를 재사용한다. 별도 그래프 DB를 만들지 않음.
+    관련 약물은 그 신고의 other_suspects·comeds 컬럼(원천 그대로 — 성분 해소 실패 시 원문 표기가
+    섞일 수 있음)에서, 관련 반응은 같은 caseid 를 가진 case_list 의 다른 행(pt)에서 모은다.
+    엣지 weight = 중심 쌍과 공유하는 caseid 수. case_list 자체가 쌍당 최근 접수 최대 100건
+    샘플이라 /comeds 같은 전체 집계와 수치가 다를 수 있다(caveat 로 명시).
+    """
+    cur = _cur()
+    _require(cur, "case_list")
+    rows = cur.execute(
+        "SELECT caseid, other_suspects, comeds FROM case_list WHERE ingredient = ? AND pt = ?",
+        [ingredient, pt],
+    ).fetchall()
+    if not rows:
+        gated = cur.execute(
+            "SELECT a >= 3 AND ic025 > 0 FROM signals WHERE ingredient = ? AND pt = ? LIMIT 1",
+            [ingredient, pt],
+        ).fetchone()
+        if gated is None:
+            raise HTTPException(status_code=404, detail="pair not found")
+        if gated[0]:
+            raise HTTPException(status_code=503, detail="case_list out of date")
+        raise HTTPException(status_code=404, detail="pair below gate")
+
+    case_ids = [r[0] for r in rows]
+    suspect_cases: dict[str, set[str]] = {}
+    comed_cases: dict[str, set[str]] = {}
+    for caseid, suspects, comeds in rows:
+        for name in suspects or []:
+            suspect_cases.setdefault(name, set()).add(caseid)
+        for name in comeds or []:
+            comed_cases.setdefault(name, set()).add(caseid)
+    drug_names = set(suspect_cases) | set(comed_cases)
+    top_drugs = sorted(
+        drug_names,
+        key=lambda name: len(suspect_cases.get(name, set()) | comed_cases.get(name, set())),
+        reverse=True,
+    )[:limit]
+
+    placeholders = ",".join("?" for _ in case_ids)
+    rx_rows = cur.execute(
+        f"SELECT DISTINCT pt, caseid FROM case_list WHERE caseid IN ({placeholders}) AND pt <> ?",
+        case_ids + [pt],
+    ).fetchall()
+    reaction_cases: dict[str, set[str]] = {}
+    for rx, caseid in rx_rows:
+        reaction_cases.setdefault(rx, set()).add(caseid)
+    top_reactions = sorted(reaction_cases, key=lambda rx: len(reaction_cases[rx]), reverse=True)[:limit]
+
+    nodes = [
+        GraphNode(id=f"ing::{ingredient}", type="ingredient", label=ingredient, is_center=True),
+        GraphNode(id=f"pt::{pt}", type="pt", label=pt, is_center=True),
+    ]
+    edges = [GraphEdge(source=f"ing::{ingredient}", target=f"pt::{pt}",
+                        weight=len(case_ids), kind="signal")]
+    for name in top_drugs:
+        both = suspect_cases.get(name, set()) | comed_cases.get(name, set())
+        role = "both" if (name in suspect_cases and name in comed_cases) else (
+            "suspect" if name in suspect_cases else "concomitant")
+        nodes.append(GraphNode(id=f"ing::{name}", type="ingredient", label=name, is_center=False))
+        edges.append(GraphEdge(source=f"ing::{ingredient}", target=f"ing::{name}",
+                                weight=len(both), kind="comedication", role=role))
+    for rx in top_reactions:
+        nodes.append(GraphNode(id=f"pt::{rx}", type="pt", label=rx, is_center=False))
+        edges.append(GraphEdge(source=f"pt::{pt}", target=f"pt::{rx}",
+                                weight=len(reaction_cases[rx]), kind="co_reaction"))
+
+    return Graph(
+        nodes=nodes, edges=edges, sample_cases=len(case_ids),
+        caveat=f"최근 접수 샘플 최대 {len(case_ids)}건 기준 — 전체 집계(/comeds 등)와 차이가 있을 수 있음",
+    )
 
 
 @app.get("/top", response_model=list[Signal])
