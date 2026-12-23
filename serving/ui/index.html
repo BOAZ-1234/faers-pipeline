@@ -268,19 +268,14 @@ svg{display:block}
         <div class="resizer" id="splitResizer" title="드래그로 좌/우 비율 조절"></div>
         <section class="graphpane">
           <div class="gp-head">
-            <span>Knowledge Graph</span>
+            <span>관계 그래프</span>
             <span class="gp-legend">
               <span><i style="background:#e07b39"></i>약물</span>
               <span><i style="background:#d94f9e"></i>이상반응</span>
-              <span><i style="background:#2f80ed"></i>표적</span>
-              <span><i style="background:#7c5cde"></i>경로</span>
-              <span><i style="background:#9ca0a8"></i>논문</span>
-              <span><i style="background:#3fae79"></i>지지</span>
-              <span><i style="background:#d9534f"></i>상반</span>
             </span>
           </div>
           <div id="cy"></div>
-          <div class="gp-foot">노드 클릭 → 연결 신호로 이동 · <b>예시(목업) 데이터</b> — 실제론 그래프 질의 결과</div>
+          <div class="gp-foot" id="cyFoot">노드 클릭 → 연결 신호로 이동 · 같은 신고에서 함께 보고된 약물·반응(공동보고 사례 기반)</div>
         </section>
       </div>
     </section>
@@ -588,42 +583,80 @@ function sigGraph(s){
     addE(pid,cid,{etype:'REPORTS'}); addE(cid,dN,{etype:'SUBJ'}); addE(cid,rN,{etype:'OBJ'}); });
   return els;
 }
-let CY=null;
-function renderGraph(s){
-  const host=$('#cy'); if(!host) return;
-  if(typeof cytoscape==='undefined'){ host.innerHTML='<div class="cy-msg">그래프 라이브러리 로드 실패(오프라인?). 인터넷 연결 후 새로고침.</div>'; return; }
+let CY=null, GRAPH_SEQ=0;
+/* 실데이터: /graph API 결과를 cytoscape 엘리먼트로 변환 */
+async function fetchGraph(s){
+  const r=await fetch(API+'/graph?ingredient='+encodeURIComponent(s.raw.ingredient)+'&pt='+encodeURIComponent(s.raw.pt)+'&limit=15');
+  if(!r.ok) throw new Error('/graph '+r.status);
+  return r.json();
+}
+function realGraphEls(g){
+  const els=g.nodes.map(n=>({data:{id:n.id,label:n.label,ntype:n.type==='ingredient'?'drug':'reaction',center:!!n.is_center}}));
+  g.edges.forEach((e,i)=>{
+    const etype=e.kind==='signal'?'FAERS':(e.kind==='co_reaction'?'FAERS_W':'COMED');
+    els.push({data:{id:'e'+i,source:e.source,target:e.target,etype,label:String(e.weight)}});
+  });
+  return els;
+}
+function drawGraph(host,els,dark){
   if(CY){ try{CY.destroy();}catch(e){} CY=null; }
-  const dark=matchMedia('(prefers-color-scheme:dark)').matches && document.documentElement.getAttribute('data-theme')!=='light';
-  CY=cytoscape({container:host, elements:sigGraph(s),
+  host.innerHTML='';
+  CY=cytoscape({container:host, elements:els,
     style:[
       {selector:'node',style:{'label':'data(label)','font-size':'9px','color':dark?'#f3f4f5':'#282a30','text-wrap':'wrap','text-max-width':'78px','text-valign':'bottom','text-margin-y':'2px','width':'22px','height':'22px','border-width':0}},
-      {selector:'node[ntype="drug"]',style:{'background-color':'#e07b39','width':'34px','height':'34px','font-size':'10px','font-weight':'600'}},
-      {selector:'node[ntype="reaction"]',style:{'background-color':'#d94f9e','width':'30px','height':'30px'}},
+      {selector:'node[ntype="drug"]',style:{'background-color':'#e07b39','width':'28px','height':'28px','font-size':'10px','font-weight':'600'}},
+      {selector:'node[ntype="reaction"]',style:{'background-color':'#d94f9e','width':'24px','height':'24px'}},
       {selector:'node[ntype="target"]',style:{'background-color':'#2f80ed'}},
       {selector:'node[ntype="pathway"]',style:{'background-color':'#7c5cde','shape':'round-rectangle'}},
       {selector:'node[ntype="paper"]',style:{'background-color':'#9ca0a8','width':'16px','height':'16px','font-size':'8px'}},
       {selector:'node[ntype="claim"]',style:{'shape':'diamond','width':'18px','height':'18px','background-color':'#d9a417'}},
       {selector:'node[polarity="supports"]',style:{'background-color':'#3fae79'}},
       {selector:'node[polarity="refutes"]',style:{'background-color':'#d9534f'}},
+      {selector:'node[?center]',style:{'width':'38px','height':'38px','font-weight':'700','border-width':2,'border-color':dark?'#f3f4f5':'#282a30','border-opacity':0.35}},
       {selector:'edge',style:{'width':1.2,'line-color':dark?'#3a3d44':'#c7cad0','curve-style':'bezier','target-arrow-shape':'triangle','target-arrow-color':dark?'#3a3d44':'#c7cad0','arrow-scale':0.7}},
       {selector:'edge[etype="FAERS"]',style:{'width':2.4,'line-color':'#e07b39','target-arrow-color':'#e07b39','label':'data(label)','font-size':'8px','color':dark?'#9ca0a7':'#6b6f76','text-background-color':dark?'#0b0c0e':'#fbfbfa','text-background-opacity':1,'text-background-padding':'2px'}},
       {selector:'edge[etype="FAERS_W"]',style:{'width':1.3,'line-color':'#e0a9c9','target-arrow-color':'#e0a9c9','line-style':'dashed'}},
+      {selector:'edge[etype="COMED"]',style:{'width':1.3,'line-color':'#2f80ed','target-arrow-color':'#2f80ed','opacity':0.7}},
     ],
     layout:{name:'cose',animate:false,padding:24,nodeRepulsion:9000,idealEdgeLength:70},
     minZoom:0.3,maxZoom:2.5,wheelSensitivity:0.25
   });
-  // 노드 클릭 → 연결된 다른 약물/이상반응 신호로 이동
+  // 노드 클릭 → 연결된 다른 약물/이상반응 신호로 이동(현재 목록에 로드돼 있을 때만)
   CY.on('tap','node',evt=>{
     const d=evt.target.data();
     if(d.ntype!=='drug' && d.ntype!=='reaction') return;
-    const name=(d.label||'').toLowerCase();
+    const label=d.label||'';
     const hit=SIG.find(x=>{
+      if(x.id===curId) return false;
+      if(x.raw) return x.raw.ingredient===label || x.raw.pt===label;
       const p=(x.title||'').toLowerCase().split('·').map(z=>z.trim());
-      return x.id!==curId && (p[0]===name || (p[1]||'').replace(/\s*\(.*\)$/,'')===name);
+      const name=label.toLowerCase();
+      return p[0]===name || (p[1]||'').replace(/\s*\(.*\)$/,'')===name;
     });
     if(hit) openIssue(hit.id);
     else { evt.target.flashClass && evt.target.flashClass('x',300); }
   });
+}
+async function renderGraph(s){
+  const host=$('#cy'); if(!host) return;
+  if(typeof cytoscape==='undefined'){ host.innerHTML='<div class="cy-msg">그래프 라이브러리 로드 실패(오프라인?). 인터넷 연결 후 새로고침.</div>'; return; }
+  const dark=matchMedia('(prefers-color-scheme:dark)').matches && document.documentElement.getAttribute('data-theme')!=='light';
+  const foot=$('#cyFoot');
+  if(!s.raw){ drawGraph(host,sigGraph(s),dark); return; } // 오프라인 목업(MOCKSIG) 전용
+  const seq=++GRAPH_SEQ;
+  host.innerHTML='<div class="cy-msg">불러오는 중…</div>';
+  let g;
+  try{ g=await fetchGraph(s); }
+  catch(e){
+    if(seq!==GRAPH_SEQ) return; // 그 사이 다른 신호를 열었으면 버림
+    host.innerHTML='<div class="cy-msg">관계 그래프를 불러올 수 없습니다('+e.message+').</div>';
+    return;
+  }
+  if(seq!==GRAPH_SEQ) return;
+  const els=realGraphEls(g);
+  if(els.length<=1){ host.innerHTML='<div class="cy-msg">같은 신고에서 공동 보고된 약물·반응이 없습니다.</div>'; return; }
+  drawGraph(host,els,dark);
+  if(foot) foot.textContent='노드 클릭 → 연결 신호로 이동 · '+g.caveat;
 }
 function renderActivity(s){
   $('#dActivity').innerHTML=(s.act||[]).map(a=>{
