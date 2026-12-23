@@ -1,0 +1,40 @@
+# 레포가 공개라 이미지도 공개될 수 있다. 전부 막고 코드만 하나씩 연다.
+# 키(.env), 데이터, MedDRA 라이선스 파일(reaction_kor.csv)이 이미지에 들어가면 안 된다.
+*
+
+!agent/**
+!bronze/**
+!contracts/**
+!labelset/**
+!monitoring/**
+!scoring/**
+!scripts/**
+!serving/**
+!silver/**
+!tests/**
+!docker/**
+
+# 위에서 연 폴더 안에서도 아래는 다시 막는다.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/data/**
+**/out/**
+**/output/**
+**/target/**
+**/logs/**
+**/__pycache__/**
+**/*.csv
+**/*.parquet
+**/*.json
+**/*.jsonl
+**/*.duckdb
+**/*.duckdb.wal
+**/*.zip
+**/*.sqlite3
+**/*.db
+
+# 깃에 올라가 있는 작은 CSV만 예외 (dbt 샘플, 채점 정답지)
+!contracts/dbt/seeds/*.csv
+!labelset/data/labelset_gold.csv

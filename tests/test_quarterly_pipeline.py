@@ -338,6 +338,7 @@ def test_sync_follows_current(tmp_path, monkeypatch):
     fake = FakeS3()
     base = f"s3://{sync_data.BUCKET}/{sync_data.PREFIX}/"
     fake.objects = {base + k: b"old" for k in sync_data.FILES.values()}
+    fake.objects |= {f"s3://{sync_data.BUCKET}/{k}": b"gold" for k in sync_data.FULL_KEY_FILES.values()}
     monkeypatch.setattr(sync_data.subprocess, "run", fake.run)
     monkeypatch.setattr(sync_data, "DATA_DIR", tmp_path)
     monkeypatch.setattr(sys, "argv", ["sync_data.py"])

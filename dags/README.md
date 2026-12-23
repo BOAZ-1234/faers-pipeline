@@ -21,7 +21,7 @@ faers-work 안의 Airflow (실행할 때만 떴다가 내려간다)
 | `dq_gate` | `load_manifest` 기록과 실제 행 수 비교 | 중복 적재, 부분 적재 |
 | `build_silver` | S3 의 최종 사전을 받아 **처음 나온 약 이름만** 추가 | 새 이름이 기존의 20% 초과 |
 | `build_gold` | `dbt build` (계약·테스트 포함) | dbt 테스트 실패 |
-| `drift_report` | 직전 분기와 비교 (`monitoring/`, PR #94) | `fail` 판정. 코드가 아직 없으면 건너뜀 |
+| `drift_report` | 직전 분기와 비교 (`monitoring/`) | `fail` 판정 |
 | `score` | 고정된 v6 모델로 순위표 생성 | 점수가 빈 행 |
 | `build_serving_artifacts` | `case_list` · `comeds` · `panel_all` | 신고 수가 순위표와 다름 |
 | `dq_gate_scores` | 지금 서빙 중인 순위표와 비교 | 행 수·신고 수 급변, 상위 1,000위 절반 이상 교체 |

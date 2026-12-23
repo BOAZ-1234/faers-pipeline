@@ -50,10 +50,16 @@ def test_success(tmp_path):
     assert r.returncode == 0 and "결과: success" in r.stdout
     order(calls, "check_bronze.py before --quarter 2026Q3", "fetch_quarter.py",
           "load_faers_master.py --types DEMO,DRUG,REAC,OUTC --zip-dir data/quarterly/2026Q3", "check_bronze.py after",
-          "release.py pull", "update_drug_dict.py", "build --profiles-dir", "rescore_v6.py", "build_case_list.py",
+          "release.py pull", "update_drug_dict.py", "build --profiles-dir",
+          "extract_quarter.py --db", "drift_report.py --reference monitoring/data/2026Q2.parquet", "rescore_v6.py", "build_case_list.py",
           "build_comeds.py", "update_panel.py", "check_scores.py", "release.py publish --quarter 2026Q3 --dt 20",
           "sync_data.py", "smoke_serving.py")
-    assert "drift_report skipped" in r.stdout and "{{" not in calls
+    assert "{{" not in calls
+
+
+def test_failed_drift_stops_scoring(tmp_path):
+    r, calls = go(tmp_path, fail_at="drift_report.py")
+    assert r.returncode == 1 and "rescore_v6.py" not in calls
 
 
 def test_publish_false_leaves_serving_alone(tmp_path):

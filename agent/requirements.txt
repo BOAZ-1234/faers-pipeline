@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 # agent/ — data tools (#86) + LangGraph workflow + LLM report + Langfuse tracing
 httpx>=0.27
 pydantic>=2.7

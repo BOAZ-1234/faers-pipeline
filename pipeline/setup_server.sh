@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 VENV=../venv
 [ -x "$VENV/bin/python" ] || python3.11 -m venv "$VENV"
-"$VENV/bin/pip" install -q --disable-pip-version-check -r pipeline/requirements.txt
+"$VENV/bin/pip" install -q --disable-pip-version-check -r pipeline/requirements.txt -c docker/constraints.txt
 # Airflow 는 다른 패키지와 버전이 부딪혀 따로 둔다.
 AIRFLOW=2.10.5
 if [ "$(../airflow-venv/bin/python -c 'from importlib.metadata import version; print(version("apache-airflow"))' 2>/dev/null)" != "$AIRFLOW" ]; then
@@ -13,7 +13,6 @@ if [ "$(../airflow-venv/bin/python -c 'from importlib.metadata import version; p
   ../airflow-venv/bin/pip install -q --disable-pip-version-check "apache-airflow==$AIRFLOW" \
     -c "https://raw.githubusercontent.com/apache/airflow/constraints-$AIRFLOW/constraints-3.11.txt"
 fi
-[ -f serving/build_comeds.py ] || { echo 'serving/build_comeds.py 가 없습니다. PR #89 를 먼저 머지하세요.' >&2; exit 1; }
 
 MAP=silver/drug_dict/drug_ingredient_map.csv
 SHA=27e5c551d9dec450575f3b506e0768c4b2874e0fa59c6b81c8352c0ae814ccbb

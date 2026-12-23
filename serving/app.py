@@ -55,6 +55,12 @@ COREPORT_SOURCE = os.environ.get("FAERS_COREPORT_SOURCE", DEFAULT_COREPORT)
 KFDA_SOURCE = os.environ.get("FAERS_KFDA_SOURCE", str(DATA_DIR / "kfda_product_ingredient.csv"))
 # 개별 신고 목록(에이전트 ⑦). build_case_list.py 산출물 — 커서 메모리에 올리지 않고 파일에서 바로 읽는다.
 CASE_LIST_SOURCE = os.environ.get("FAERS_CASE_LIST_SOURCE", str(DATA_DIR / "case_list.parquet"))
+# 분기별 스냅샷 패널(에이전트 ② signal_timeline 원천) + FDA 조치 정답(리드타임 계산용). 둘 다 선택 —
+# 없으면 /timeline/pair 는 503(panel) 또는 lead_quarters 가 항상 null(gold).
+PANEL_SOURCE = os.environ.get("FAERS_PANEL_SOURCE", str(DATA_DIR / "panel_all.parquet"))
+GOLD_SOURCE = os.environ.get("FAERS_GOLD_SOURCE", str(DATA_DIR / "gold_cases.csv"))
+# 병용약 집계(에이전트 ⑧). build_comeds.py 산출물 — 상위 N 신호만 사전집계(상위 밖 쌍은 없음).
+COMEDS_SOURCE = os.environ.get("FAERS_COMEDS_SOURCE", str(DATA_DIR / "comeds.parquet"))
 
 # 정렬 허용 컬럼 (화이트리스트 — 문자열 포맷 주입 방지)
 ORDERABLE = {
@@ -86,6 +92,7 @@ NON_AE_PT = {
     "off label use", "product use in unapproved indication",
     "product use issue", "intentional product use issue",
     "intentional product misuse", "product complaint",
+    "suspected off label use", "product ineffective for unapproved use",
     # 투약 / 조제 / 경로 오류
     "medication error", "drug administration error", "product administration error",
     "circumstance or information capable of leading to medication error",
@@ -104,7 +111,7 @@ NON_AE_PT = {
     "prescribed overdose", "prescribed underdose", "underdose",
     # 제품 품질 / 물류 / 처방
     "product availability issue", "product dispensing error",
-    "product preparation error", "product storage error",
+    "product preparation error", "product storage error", "product storage issue",
     "product prescribing error", "product prescribing issue",
     "product label confusion", "product physical issue", "product quality issue",
     "product substitution issue", "product adhesion issue",
@@ -188,10 +195,43 @@ class CaseList(BaseModel):
     cases: list[CaseRow]
 
 
+class ComedRow(BaseModel):
+    co_ingredient: str                # 함께 보고된 성분
+    co_count: int                     # 이 쌍의 신고 중 그 성분이 함께 든 건수(role PS/SS/C)
+    share: Optional[float]            # co_count / a
+    containment: Optional[float]      # co_count / 그 성분 전체 사례수(복합제·단짝 의심 지표)
+    co_total_cases: Optional[int]
+    has_signal: bool                  # 그 성분×같은 PT 도 신호 기준(a>=3, ic025>0)을 넘나
+    co_ic025: Optional[float]
+    co_a: Optional[int]
+
+
+class Comeds(BaseModel):
+    ingredient: str
+    pt: str
+    a: int                            # 이 쌍의 전체 신고 수(= 순위표 a)
+    comeds: list[ComedRow]
+
+
 class DrugProfile(BaseModel):
     ingredient: str
     kr_products: list[str]
     n_kr_products: int
+
+
+class QuarterPoint(BaseModel):
+    q: int                  # 선형 분기 인덱스 = year*4 + (분기-1) (scoring.pit.quarter_index 와 동일 인코딩)
+    quarter_label: str      # 사람이 읽는 표기 (예: "2016Q2")
+    a: float                 # 이 체크포인트까지의 누적 공동보고 건수(분기별 신규 건수가 아님)
+    ic025: Optional[float]
+
+
+class SignalTimeline(BaseModel):
+    series: list[QuarterPoint]
+    first_q: Optional[int]           # 게이트(a>=3, ic025>0) 최초 통과 분기. 한 번도 없으면 null
+    first_quarter_label: Optional[str]
+    trend: Optional[Literal["increasing", "decreasing", "flat"]]  # 최근 체크포인트 구간별 신규 건수(누적 a의 1차 차분) 기울기 부호
+    lead_quarters: Optional[int]     # action_q - first_q. gold 양성이 아니거나 게이트 미통과면 null
 
 
 class Stats(BaseModel):
@@ -213,7 +253,10 @@ async def lifespan(app: FastAPI):
     # EC2(faers-ec2-role)에서 띄우면 키 주입 없이 프라이빗 버킷을 읽는다.
     need_s3 = any(
         s and s.startswith("s3://")
-        for s in (SOURCE, RESOLUTION_SOURCE, KFDA_SOURCE, CASE_LIST_SOURCE)
+        for s in (
+            SOURCE, RESOLUTION_SOURCE, KFDA_SOURCE, CASE_LIST_SOURCE,
+            PANEL_SOURCE, GOLD_SOURCE, COMEDS_SOURCE,
+        )
     )
     if need_s3:
         region = os.environ.get("FAERS_S3_REGION", "ap-northeast-2")
@@ -250,8 +293,14 @@ async def lifespan(app: FastAPI):
                 print(f"[resolve] 사전 적재 실패({src}): {exc}")
         if made:
             con.execute("CREATE INDEX idx_raw ON resolution(raw_drug_name)")
-    # 에이전트 ⑥⑦ 원천 (선택). 파일이 없으면 해당 API만 503.
+    # 에이전트 ⑥⑦② 원천 (선택). 파일이 없으면 해당 API만 503(gold 없으면 lead_quarters 만 null).
     for name, src, ddl in (
+        ("panel", PANEL_SOURCE, "CREATE TABLE panel AS SELECT * FROM read_parquet('{src}')"),
+        ("gold", GOLD_SOURCE,
+         # key 는 'ingredient||pt' 합성키(scoring.keys.make_key 와 동일 구분자).
+         "CREATE TABLE gold AS SELECT split_part(key, '||', 1) AS ingredient, "
+         "split_part(key, '||', 2) AS pt, action_q "
+         "FROM read_csv_auto('{src}', header=true)"),
         ("kfda", KFDA_SOURCE,
          # 사전은 염 이름과 성분명을 같이 적는다(노바스크 = 'Amlodipine Besylate|Amlodipine').
          # 그대로 세면 단일제가 복합제로 보이므로, 목록 안 다른 성분명으로 시작하는 염 이름은 빼고 센다.
@@ -265,11 +314,21 @@ async def lifespan(app: FastAPI):
          "    len(list_filter(ings, lambda y: starts_with(x, y || ' '))) = 0)) AS n_ing FROM p"),
         ("case_list", CASE_LIST_SOURCE,
          "CREATE VIEW case_list AS SELECT * FROM read_parquet('{src}')"),
+        ("comeds", COMEDS_SOURCE,
+         "CREATE VIEW comeds AS SELECT * FROM read_parquet('{src}')"),
     ):
         try:
             con.execute(ddl.format(src=src.replace("'", "''")))
         except duckdb.Error as exc:
             print(f"[{name}] 적재 실패({src}): {type(exc).__name__}")
+    for tbl, idx_sql in (
+        ("panel", "CREATE INDEX idx_panel ON panel(ingredient, pt)"),
+        ("gold", "CREATE INDEX idx_gold ON gold(ingredient, pt)"),
+    ):
+        if con.execute(
+            "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [tbl]
+        ).fetchone()[0]:
+            con.execute(idx_sql)
     # 리액션 PT 영문→한글 병기 사전 (선택). MedDRA 한국어판 조인 산출물.
     if REACTION_KOR_SOURCE and Path(REACTION_KOR_SOURCE).exists():
         try:
@@ -320,6 +379,11 @@ def _clean(v):
 def _rows_to_signals(cur) -> list[Signal]:
     cols = [d[0] for d in cur.description]
     return [Signal(**{c: _clean(v) for c, v in zip(cols, r)}) for r in cur.fetchall()]
+
+
+def _qlabel(q: int) -> str:
+    """선형 분기 인덱스(quarter_index 의 역함수) → '2016Q2' 표기."""
+    return f"{q // 4}Q{q % 4 + 1}"
 
 
 # ---------------------------------------------------------------------------
@@ -496,6 +560,69 @@ def _require(cur, name: str) -> None:
         raise HTTPException(status_code=503, detail=f"{name} not loaded")
 
 
+@app.get("/timeline/pair", response_model=SignalTimeline)
+def timeline_pair(
+    ingredient: str = Query(..., description="성분명"),
+    pt: str = Query(..., description="이상반응(PT)"),
+) -> SignalTimeline:
+    """성분×PT 의 체크포인트별 추이 + 최초 게이트 통과 시점 + (gold 양성이면) FDA 조치 대비 리드타임.
+
+    게이트는 /top·/signals 와 동일(a>=3, ic025>0). series[].a 는 그 체크포인트까지의 **누적**
+    공동보고 건수다(panel_all.parquet 자체가 누적 집계 — 마지막 체크포인트의 a·ic025 가
+    fct_signal_scores 의 전체 기간 값과 일치하는 것으로 확인됨). 누적값 자체는 감소할 수
+    없으므로, trend 는 마지막 최대 4개 체크포인트 구간의 **1차 차분(그 구간의 신규 건수)**
+    증감 부호로 판단한다(차분이 1개뿐이면 그 부호, 점 2개 미만이면 null). panel_all.parquet
+    은 분기별이 아니라 연 1회(매년 Q1) 체크포인트라, "최근 4개"는 최근 4분기가 아니라
+    최근 4개 연도 지점(대략 3~4년)이고, first_q·lead_quarters 는 최대 3분기 오차를 가질 수 있다.
+    """
+    cur = _cur()
+    _require(cur, "panel")
+    rows = cur.execute(
+        "SELECT Q, a, ic025 FROM panel WHERE ingredient = ? AND pt = ? ORDER BY Q", [ingredient, pt]
+    ).fetchall()
+    if not rows:
+        raise HTTPException(status_code=404, detail="pair not found")
+    series = [QuarterPoint(q=q, quarter_label=_qlabel(q), a=a, ic025=_clean(ic))
+              for q, a, ic in rows]
+    gated_q = [p.q for p in series if p.a >= 3 and p.ic025 is not None and p.ic025 > 0]
+    first_q = gated_q[0] if gated_q else None
+    trend = None
+    tail = series[-4:]
+    if len(tail) >= 2:
+        # series[].a 는 누적 건수라 그 자체의 기울기는 절대 음수가 될 수 없다(누적값은 감소하지
+        # 않는다 — 마지막 체크포인트의 a 가 fct_signal_scores 전체 기간 a 와 일치하는 것으로 확인).
+        # 그래서 인접 체크포인트 간 1차 차분(그 구간의 신규 건수)을 구하고, 그 차분들의 기울기
+        # 부호로 추세를 판단한다. 차분이 1개뿐이면(체크포인트 2개) 그 부호를 그대로 쓴다.
+        deltas = [tail[i].a - tail[i - 1].a for i in range(1, len(tail))]
+        n = len(deltas)
+        if n == 1:
+            slope = deltas[0]
+        else:
+            mean_x = (n - 1) / 2
+            mean_y = sum(deltas) / n
+            num = sum((i - mean_x) * (d - mean_y) for i, d in enumerate(deltas))
+            den = sum((i - mean_x) ** 2 for i in range(n))
+            slope = num / den
+        trend = "increasing" if slope > 0 else "decreasing" if slope < 0 else "flat"
+    lead_quarters = None
+    if first_q is not None and cur.execute(
+        "SELECT count(*) FROM information_schema.tables WHERE table_name = 'gold'"
+    ).fetchone()[0]:
+        action = cur.execute(
+            # gold.ingredient/pt 는 scoring.keys.canonical() 로 소문자 정규화돼 있다
+            # (panel/signals 는 MedDRA 원표기 그대로라 pt 대소문자가 다를 수 있음) — 대소문자 무시 비교.
+            "SELECT action_q FROM gold WHERE lower(ingredient) = lower(?) AND lower(pt) = lower(?) LIMIT 1",
+            [ingredient, pt],
+        ).fetchone()
+        if action is not None:
+            lead_quarters = action[0] - first_q
+    return SignalTimeline(
+        series=series, first_q=first_q,
+        first_quarter_label=_qlabel(first_q) if first_q is not None else None,
+        trend=trend, lead_quarters=lead_quarters,
+    )
+
+
 @app.get("/drug/{ingredient:path}/profile", response_model=DrugProfile)
 def drug_profile(ingredient: str, limit: int = Query(5, ge=1, le=50)) -> DrugProfile:
     """성분의 한국 허가 제품명.
@@ -542,6 +669,39 @@ def cases(
             raise HTTPException(status_code=503, detail="case_list out of date")
         raise HTTPException(status_code=404, detail="pair below gate")
     return CaseList(total_cases=rows[0]["total_cases"], cases=[CaseRow(**r) for r in rows])
+
+
+@app.get("/comeds", response_model=Comeds)
+def comeds(
+    ingredient: str = Query(..., description="성분명"),
+    pt: str = Query(..., description="이상반응(PT)"),
+    n: int = Query(20, ge=1, le=50, description="병용약 상위 n 개"),
+) -> Comeds:
+    """성분×PT 신고에서 함께 보고된 성분 Top n(병용약 교란 점검).
+
+    build_comeds.py 로 상위 N 신호만 사전집계한다 → 상위 밖 쌍은 집계가 없어 404(no_data).
+    share=함께 보고된 비율, containment=복합제·단짝 의심 지표. 함께 적혔다는 것일 뿐 인과는 아니다.
+    """
+    cur = _cur()
+    _require(cur, "comeds")
+    cur.execute(
+        "SELECT co_ingredient, co_count, share, containment, co_total_cases, "
+        "       has_signal, co_ic025, co_a, a "
+        "FROM comeds WHERE ingredient = ? AND pt = ? "
+        "ORDER BY co_count DESC LIMIT ?", [ingredient, pt, n])
+    cols = [d[0] for d in cur.description]
+    rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+    if not rows:
+        exists = cur.execute(
+            "SELECT 1 FROM signals WHERE ingredient = ? AND pt = ? LIMIT 1",
+            [ingredient, pt]).fetchone()
+        if exists is None:
+            raise HTTPException(status_code=404, detail="pair not found")
+        # 순위표엔 있으나 집계 없음 = 상위 N 밖이거나 병용약이 없던 쌍
+        raise HTTPException(status_code=404, detail="comeds unavailable")
+    a = rows[0]["a"]
+    return Comeds(ingredient=ingredient, pt=pt, a=a,
+                  comeds=[ComedRow(**{c: _clean(r[c]) for c in cols if c != "a"}) for r in rows])
 
 
 @app.get("/top", response_model=list[Signal])

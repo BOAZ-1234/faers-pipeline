@@ -25,7 +25,6 @@ export PYTHONUTF8=1 PYTHONUNBUFFERED=1
 cd '{ROOT}'
 PY=$PWD/../venv/bin/python
 SPARK_PY={os.environ.get("FAERS_SPARK_PYTHON", "/opt/faers-venv/bin/python")}
-MONITOR_PY={os.environ.get("FAERS_MONITOR_PYTHON", "/home/ssm-user/jihun/agent-venv/bin/python")}
 DB=$PWD/contracts/dbt/dev.duckdb
 OUT=$PWD/out/quarterly/{Q}
 mkdir -p "$OUT"
@@ -36,10 +35,8 @@ $PY pipeline/fetch_quarter.py --quarter {Q}
 cd bronze
 $SPARK_PY loaders/load_faers_master.py --types DEMO,DRUG,REAC,OUTC --zip-dir data/quarterly/{Q} --chunk-size 100000"""
 
-# 종료 코드 99 는 실패가 아니라 "건너뜀"이다(BashOperator 기본값).
-DRIFT = f"""[ -f monitoring/drift_report.py ] || {{ echo 'monitoring/ 이 아직 없어 건너뜁니다(PR #94).'; exit 99; }}
-$MONITOR_PY monitoring/extract_quarter.py --db "$DB" --quarter {PREV} {Q}
-$MONITOR_PY monitoring/drift_report.py --reference monitoring/data/{PREV}.parquet \\
+DRIFT = f"""$PY monitoring/extract_quarter.py --db "$DB" --quarter {PREV} {Q}
+$PY monitoring/drift_report.py --reference monitoring/data/{PREV}.parquet \\
   --current monitoring/data/{Q}.parquet --out-dir "$OUT/drift\""""
 
 ARTIFACTS = f"""S="$OUT/fct_signal_scores.parquet"
@@ -83,11 +80,11 @@ def faers_quarterly():
     # 모델을 하나씩 만든다 — 동시에 돌리면 16GB 메모리가 모자란다.
     gold = stage("build_gold", "cd contracts/dbt\n../../../venv/bin/dbt build --profiles-dir . --threads 1", 6)
     drift = stage("drift_report", DRIFT, 1)
-    score = stage("score", '$PY scoring/rescore_v6.py --db "$DB" --out "$OUT/fct_signal_scores.parquet"', 1,
-                  trigger_rule="none_failed")
+    score = stage("score", '$PY scoring/rescore_v6.py --db "$DB" --out "$OUT/fct_signal_scores.parquet"', 1)
     artifacts = stage("build_serving_artifacts", ARTIFACTS, 4)
     dq_scores = stage("dq_gate_scores", '$PY pipeline/check_scores.py --dir "$OUT" '
                       f"--old out/quarterly/current/fct_signal_scores.parquet --quarter {Q}", 0.5)
+    # 종료 코드 99 는 실패가 아니라 "건너뜀"이다(BashOperator 기본값).
     publish = stage("publish_s3", "[ '{{ params.publish }}' = True ] || { echo 'publish=false 라 올리지 않습니다.'; exit 99; }\n"
                     f"$PY pipeline/release.py publish --quarter {Q} --dt {DT}", 1)
     refresh = stage("refresh_serving", "$PY serving/sync_data.py\n$PY pipeline/smoke_serving.py", 1)
