@@ -14,6 +14,17 @@ DuckDB를 인메모리로 상주시키면:
 
 Trino는 "여러 소스 페더레이션 + TB급 애드혹 분석" 레이어로 분리하는 게 맞다.
 
+## 신호 검토 보고서
+
+대시보드에서 신호를 열면 `POST /dossier`가 성분과 PT를 받아 평가생략·약한 신호·유효 신호로 분기한다.
+유효 신호는 내부 조회와 필요한 외부 조회를 거쳐 6개 항목, 인용, 판정 제안으로 표시된다.
+개별 신고는 별도로 `/cases`에서 조회한다.
+
+Claude 보고서를 쓰려면 서버 환경에 `FAERS_DOSSIER_MODEL`(예: 팀에서 쓰는 `claude-sonnet-5-5`)과
+`ANTHROPIC_API_KEY` 또는 `ANTHROPIC_AUTH_TOKEN`을 설정한다. 팀 게이트웨이 사용 시 `ANTHROPIC_BASE_URL`도 설정한다.
+모델을 지정하지 않거나 모델 응답을 사용할 수 없을 때는 같은 조회 근거로 템플릿 보고서를 작성한다.
+Langfuse 추적에는 `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`와 필요한 경우 `LANGFUSE_BASE_URL`을 설정한다.
+
 ## 실행 (재현)
 
 런타임 데이터는 **S3(원본) → `serving/data/`(로컬 캐시, git 제외)**로 내려받아 읽는다.

@@ -19,10 +19,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal, Optional
 
+import anyio
 import duckdb
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+
+from agent.graph.routing import NON_AE_PT
+from serving.dossier import router as dossier_router
 
 UI_INDEX = Path(__file__).resolve().parent / "ui" / "index.html"
 
@@ -74,59 +78,6 @@ ORDERABLE = {
 MAX_LIMIT = 500
 
 # ── 비(非)이상반응 PT denylist ────────────────────────────────────────────
-# FAERS 상위를 점령하지만 임상적 이상반응이 아닌 PT들: 효능/반응 부족, 허가외
-# 사용, 투약·조제 오류, 제품/기기 사용 이슈, 노출·비특이 플레이스홀더.
-# (예: "Off label use" 2위 168만건, "Drug ineffective" 1위 249만건 — 신호 왜곡.)
-# 중독/자해·질병경과·용량초과(toxicity) 등 임상적으로 유의한 건 의도적으로 제외하지 않음.
-NON_AE_PT = {
-    # 효능 / 반응 부족
-    "drug ineffective", "drug ineffective for unapproved indication",
-    "drug effect decreased", "drug effect incomplete",
-    "drug effective for unapproved indication",
-    "therapeutic product effect decreased", "therapeutic product effect incomplete",
-    "therapeutic response decreased", "therapeutic response shortened",
-    "therapeutic response unexpected", "therapy non-responder",
-    "therapy partial responder", "treatment failure",
-    "drug resistance", "pathogen resistance", "drug tolerance decreased",
-    # 허가외 / 사용 이슈
-    "off label use", "product use in unapproved indication",
-    "product use issue", "intentional product use issue",
-    "intentional product misuse", "product complaint",
-    "suspected off label use", "product ineffective for unapproved use",
-    # 투약 / 조제 / 경로 오류
-    "medication error", "drug administration error", "product administration error",
-    "circumstance or information capable of leading to medication error",
-    "incorrect dose administered", "incorrect dose administered by device",
-    "incorrect drug administration duration", "incorrect product administration duration",
-    "incorrect route of drug administration", "incorrect route of product administration",
-    "inappropriate schedule of drug administration",
-    "inappropriate schedule of product administration",
-    "drug dose omission", "drug dose omission by device",
-    "product dose omission", "product dose omission in error",
-    "product dose omission issue", "intentional dose omission",
-    "extra dose administered", "expired product administered",
-    "contraindicated product administered",
-    "wrong technique in device usage process", "wrong technique in drug usage process",
-    "wrong technique in product usage process",
-    "prescribed overdose", "prescribed underdose", "underdose",
-    # 제품 품질 / 물류 / 처방
-    "product availability issue", "product dispensing error",
-    "product preparation error", "product storage error", "product storage issue",
-    "product prescribing error", "product prescribing issue",
-    "product label confusion", "product physical issue", "product quality issue",
-    "product substitution issue", "product adhesion issue",
-    # 기기(기계적·사용) 이슈 — 약물 이상반응 아님
-    "device breakage", "device delivery system issue", "device difficult to use",
-    "device dislocation", "device expulsion", "device issue", "device leakage",
-    "device malfunction", "device use error", "needle issue",
-    # 노출 / 비특이 플레이스홀더
-    "no adverse event", "unevaluable event", "adverse event",
-    "adverse drug reaction", "adverse reaction",
-    "accidental exposure to product", "exposure via skin contact",
-    "exposure during pregnancy", "maternal exposure during pregnancy",
-    "foetal exposure during pregnancy", "maternal exposure timing unspecified",
-    "treatment noncompliance", "therapy cessation", "therapy interrupted",
-}
 # 파라미터 없이 WHERE 에 끼울 정적 SQL (소문자 비교, 작은따옴표 이스케이프).
 _DENY_SQL = "lower(pt) NOT IN (" + ",".join(
     "'" + p.replace("'", "''") + "'" for p in sorted(NON_AE_PT)
@@ -246,6 +197,7 @@ class Stats(BaseModel):
 # ---------------------------------------------------------------------------
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.dossier_workers = anyio.CapacityLimiter(4)
     global _con
     con = duckdb.connect(database=":memory:")
     # S3 소스면 httpfs + aws 로드 후 credential_chain secret 생성.
@@ -361,6 +313,7 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+app.include_router(dossier_router)
 
 
 def _cur() -> duckdb.DuckDBPyConnection:

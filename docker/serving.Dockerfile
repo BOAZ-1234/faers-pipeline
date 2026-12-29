@@ -7,6 +7,7 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 HOME=/home/a
 WORKDIR /app
 
 COPY serving/requirements.txt serving/requirements.txt
+COPY agent/requirements.txt agent/requirements.txt
 COPY docker/constraints.txt docker/constraints.txt
 # awscli는 sync_data.py가 쓴다.
 RUN pip install -c docker/constraints.txt -r serving/requirements.txt awscli \
@@ -15,6 +16,7 @@ RUN pip install -c docker/constraints.txt -r serving/requirements.txt awscli \
  && chmod -R a+rwX $HOME serving
 
 COPY serving serving
+COPY agent agent
 
 USER 1000
 EXPOSE 8000

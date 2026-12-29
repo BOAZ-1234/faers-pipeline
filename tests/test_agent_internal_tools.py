@@ -189,3 +189,88 @@ def test_api_failure_is_error_not_no_data(tool, handler):
 def test_envelope_rejects_contract_violations(bad):
     with pytest.raises(ValidationError):
         ToolOutput(tool="t", **bad)
+
+
+def test_dossier_uses_live_pair_and_preserves_external_source(client, monkeypatch):
+    from agent.schemas.tool_output import Source, no_data
+    from serving import dossier
+
+    calls = []
+
+    def label(ingredient, pt):
+        calls.append((ingredient, pt))
+        return ToolOutput(
+            tool="check_fda_label", status="success",
+            data={"on_label": None},
+            sources=[Source(type="openfda_label", ref="effective_time=20240115")],
+        )
+
+    monkeypatch.delenv("FAERS_DOSSIER_MODEL", raising=False)
+    monkeypatch.setattr(dossier, "check_fda_label", label)
+    monkeypatch.setattr(dossier, "search_europepmc", lambda *_: no_data("search_europepmc", "no matches"))
+    target = {"ingredient": "drug400", "pt": "Nausea"}
+    response = client.post("/dossier", json=target)
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["route"] == "INVESTIGATE"
+    assert result["writer"] == "template"
+    evidence = result["evidence"]
+    assert evidence["signal_detail"]["status"] == "success"
+    assert evidence["check_fda_label"]["sources"][0]["type"] == "openfda_label"
+    assert evidence["search_europepmc"]["status"] == "no_data"
+    assert evidence["signal_timeline"]["status"] == "error"
+    report = result["report"]
+    assert report["verdict"] == "further_review"
+    assert "자료 부족" in report["known_and_literature"]["body"]
+    a = client.get("/pair", params=target).json()["a"]
+    assert {"tool": "signal_detail", "field": "a", "value": str(a)} in report["signal_summary"]["cited"]
+    assert calls == [("drug400", "Nausea")]
+
+
+@pytest.mark.parametrize(("pt", "route"), [("Odd/event", "WEAK"), ("Product storage issue", "SKIP")])
+def test_dossier_short_circuits_without_external_tools_or_model(client, monkeypatch, pt, route):
+    from serving import dossier
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("additional investigation was called before passing the gate")
+
+    monkeypatch.setenv("FAERS_DOSSIER_MODEL", "test-model")
+    for name in ("make_llm_draft", "check_fda_label", "search_europepmc", "signal_timeline", "comedication"):
+        monkeypatch.setattr(dossier, name, unexpected)
+    response = client.post("/dossier", json={"ingredient": "rare", "pt": pt})
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["route"] == route
+    assert result["report"]["short_circuited"]
+    assert set(result["evidence"]) == {"signal_detail"}
+
+
+def test_dossier_strips_unverified_model_claims(client, monkeypatch):
+    from agent.graph.workflow import draft_from_evidence
+    from agent.schemas.tool_output import no_data
+    from serving import dossier
+
+    attempts = []
+
+    def model(*args, **kwargs):
+        def draft(ingredient, pt, outs, route, reason, feedback):
+            attempts.append(feedback)
+            report = draft_from_evidence(ingredient, pt, outs, route, reason)
+            report.signal_summary.body = "공동보고 99999건"
+            report.disclaimer = "generated"
+            return report
+        return draft
+
+    monkeypatch.setenv("FAERS_DOSSIER_MODEL", "test-model")
+    monkeypatch.setattr(dossier, "make_llm_draft", model)
+    monkeypatch.setattr(dossier, "check_fda_label", lambda *_: no_data("check_fda_label", "no label"))
+    monkeypatch.setattr(dossier, "search_europepmc", lambda *_: no_data("search_europepmc", "no matches"))
+    response = client.post("/dossier", json={"ingredient": "drug400", "pt": "Nausea"})
+
+    assert response.status_code == 200
+    report = response.json()["report"]
+    assert len(attempts) == 2 and "99999" in str(attempts[1])
+    assert report["verdict"] == "insufficient_evidence"
+    assert "99999" not in response.text and "generated" not in report["disclaimer"]

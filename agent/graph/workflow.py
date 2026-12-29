@@ -1,7 +1,8 @@
 """에이전트 전체 흐름 — 기획서 §2/§3. 신호 클릭 → 보고서. LangGraph StateGraph.
 
     collect_detail ─▶ decide_route ─┬─ SKIP ───────────────────────────▶ skip ─▶ END
-                                    └─ WEAK/INVESTIGATE ─▶ collect_internal
+                                    ├─ WEAK ───────────────────────────▶ draft
+                                    └─ INVESTIGATE ────▶ collect_internal
     collect_internal ─┬─ INVESTIGATE+needs_external ─▶ collect_external ─▶ draft
                       └─ 그 외 ──────────────────────────────────────────▶ draft
     draft ─▶ verify ─┬─ 통과 ──────────────────▶ END
@@ -10,14 +11,14 @@
 
 노드는 State(dict) 를 받아 바뀐 키만 돌려준다. 노드 하나 = Langfuse span 하나,
 run_dossier 1회 = trace 1개 (agent/tracing.py, 키 없으면 no-op).
-draft_fn 기본값은 결정적 Mock 작성기, 실 LLM 은 agent.draft_llm.make_llm_draft.
+draft_fn 기본값은 근거 템플릿 작성기, 실 LLM 은 agent.draft_llm.make_llm_draft.
 """
 
 from __future__ import annotations
 
 import functools
 import inspect
-from typing import Callable, Optional, TypedDict
+from typing import Callable, Mapping, Optional, TypedDict
 
 from langgraph.graph import END, StateGraph
 
@@ -30,8 +31,10 @@ from agent.schemas.tool_output import ToolOutput
 from agent.tools import mock
 
 
-# 툴 레지스트리 — 실 툴로 교체할 지점. 이름→(ingredient,pt)->ToolOutput
-TOOLS: dict[str, Callable[[str, str], ToolOutput]] = {
+ToolRegistry = Mapping[str, Callable[..., ToolOutput]]
+
+# run_mock 및 기존 평가 스크립트에서 사용하는 샘플 툴.
+TOOLS: ToolRegistry = {
     "signal_detail": mock.signal_detail,
     "compare_context": mock.compare_context,
     "case_features": mock.case_features,
@@ -42,7 +45,7 @@ TOOLS: dict[str, Callable[[str, str], ToolOutput]] = {
     "check_combination": mock.check_combination,
 }
 
-INTERNAL = ("compare_context", "case_features", "signal_timeline", "comedication")
+INTERNAL = ("compare_context", "case_features", "signal_timeline", "comedication", "drug_profile")
 EXTERNAL = ("check_fda_label", "search_europepmc")
 MAX_COMEDS = 5  # check_combination 에 넘길 병용약 수(상위 N)
 MAX_DRAFTS = 2  # 최초 1회 + 재생성 1회
@@ -67,19 +70,19 @@ def _cite(tool: str, field: str, value) -> Citation:
     return Citation(tool=tool, field=field, value=str(value))
 
 
-def _call_tools(names, ing: str, pt: str) -> dict[str, ToolOutput]:
+def _call_tools(tools: ToolRegistry, names, ing: str, pt: str) -> dict[str, ToolOutput]:
     res = {}
     for n in names:
         with tracing.span(f"tool:{n}", input={"ingredient": ing, "pt": pt}) as sp:
-            out = TOOLS[n](ing, pt)
+            out = tools[n](ing, pt)
             sp.update(output=out.model_dump(mode="json"))
         res[n] = out
     return res
 
 
 # ---- 노드 -------------------------------------------------------------------
-def _collect_detail(st: State) -> State:
-    return {"outs": _call_tools(["signal_detail"], st["ingredient"], st["pt"])}
+def _collect_detail(st: State, tools: ToolRegistry) -> State:
+    return {"outs": _call_tools(tools, ["signal_detail"], st["ingredient"], st["pt"])}
 
 
 def _route(st: State) -> State:
@@ -87,8 +90,9 @@ def _route(st: State) -> State:
     return {"route": route, "reason": reason}
 
 
-def _collect_internal(st: State) -> State:
-    return {"outs": {**st["outs"], **_call_tools(INTERNAL, st["ingredient"], st["pt"])}}
+def _collect_internal(st: State, tools: ToolRegistry) -> State:
+    names = [name for name in INTERNAL if name in tools]
+    return {"outs": {**st["outs"], **_call_tools(tools, names, st["ingredient"], st["pt"])}}
 
 
 def comed_set(ingredient: str, outs: dict[str, ToolOutput]) -> list[str]:
@@ -109,14 +113,21 @@ def collect_all(ingredient: str, pt: str) -> dict[str, ToolOutput]:
     return outs
 
 
-def _collect_external(st: State) -> State:
-    outs = {**st["outs"], **_call_tools(EXTERNAL, st["ingredient"], st["pt"])}
+def _collect_external(st: State, tools: ToolRegistry) -> State:
+    outs = {**st["outs"], **_call_tools(tools, EXTERNAL, st["ingredient"], st["pt"])}
     ings = comed_set(st["ingredient"], outs)
     if ings:  # 성분 집합 입력 툴 — (ingredient, pt) 시그니처가 아니라 따로 호출
         with tracing.span("tool:check_combination", input={"ingredients": ings}) as sp:
-            out = TOOLS["check_combination"](ings)
+            out = tools["check_combination"](ings)
             sp.update(output=out.model_dump(mode="json"))
         outs["check_combination"] = out
+
+    # 같은 PT에 신호가 있는 최상위 병용약도 확인한다. 도구 키에 성분을 넣어 근거를 구분한다.
+    comeds = _d(outs.get("comedication", _empty())).get("top_comeds", [])
+    candidate = next((c["ingredient"] for c in comeds if c.get("has_signal")), None)
+    if candidate:
+        for name, result in _call_tools(tools, EXTERNAL, candidate, st["pt"]).items():
+            outs[f"{name}:{candidate}"] = result
     return {"outs": outs}
 
 
@@ -146,7 +157,7 @@ def _skip(st: State) -> State:
 
 # ---- 분기 -------------------------------------------------------------------
 def _after_route(st: State) -> str:
-    return "skip" if st["route"] == "SKIP" else "collect_internal"
+    return {"SKIP": "skip", "WEAK": "draft", "INVESTIGATE": "collect_internal"}[st["route"]]
 
 
 def _after_internal(st: State) -> str:
@@ -173,14 +184,14 @@ def _traced(name: str, fn: Callable) -> Callable:
     return wrapper
 
 
-def build_graph(draft_fn: Optional[Callable] = None):
+def build_graph(draft_fn: Optional[Callable] = None, tools: ToolRegistry = TOOLS):
     g = StateGraph(State)
     nodes = {
-        "collect_detail": _collect_detail,
+        "collect_detail": functools.partial(_collect_detail, tools=tools),
         "decide_route": _route,
-        "collect_internal": _collect_internal,
-        "collect_external": _collect_external,
-        "draft": _make_draft(draft_fn or _draft_mock),
+        "collect_internal": functools.partial(_collect_internal, tools=tools),
+        "collect_external": functools.partial(_collect_external, tools=tools),
+        "draft": _make_draft(draft_fn or draft_from_evidence),
         "verify": _verify,
         "strip": _strip,
         "skip": _skip,
@@ -189,7 +200,7 @@ def build_graph(draft_fn: Optional[Callable] = None):
         g.add_node(name, _traced(name, fn))
     g.set_entry_point("collect_detail")
     g.add_edge("collect_detail", "decide_route")
-    g.add_conditional_edges("decide_route", _after_route, ["skip", "collect_internal"])
+    g.add_conditional_edges("decide_route", _after_route, ["skip", "draft", "collect_internal"])
     g.add_conditional_edges("collect_internal", _after_internal, ["collect_external", "draft"])
     g.add_edge("collect_external", "draft")
     g.add_edge("draft", "verify")
@@ -211,6 +222,10 @@ def run_dossier(ingredient: str, pt: str,
         graph = _DEFAULT_GRAPH
     else:
         graph = build_graph(draft_fn)
+    return invoke_dossier(graph, ingredient, pt)["dossier"]
+
+
+def invoke_dossier(graph, ingredient: str, pt: str) -> State:
     with tracing.span(f"dossier: {ingredient} × {pt}",
                       input={"ingredient": ingredient, "pt": pt}) as root:
         final = graph.invoke({"ingredient": ingredient, "pt": pt})
@@ -219,12 +234,11 @@ def run_dossier(ingredient: str, pt: str,
                             "attempts": final.get("attempts", 0),
                             "violations": final.get("violations", [])})
     tracing.flush()
-    return d
+    return final
 
 
 # --------------------------------------------------------------------------
-# 결정적 Mock 작성기 — LLM 자리. 툴 출력 값을 그대로 떠서 6항목을 채운다.
-# (그래서 인용이 항상 올바름 → verify 통과. 2주차에 LLM 으로 교체.)
+# 근거 템플릿 작성기 — 툴 값을 직접 인용해 6항목을 채운다.
 # --------------------------------------------------------------------------
 def _show(v, unit: str = "") -> str:
     """값이 없으면 'None' 대신 '자료 부족'. 0 은 정상 값이므로 그대로 쓴다."""
@@ -236,7 +250,7 @@ def _cites(tool: str, data: dict, *fields: str) -> list[Citation]:
     return [_cite(tool, f, data[f]) for f in fields if data.get(f) is not None]
 
 
-def _draft_mock(ingredient: str, pt: str, outs: dict[str, ToolOutput],
+def draft_from_evidence(ingredient: str, pt: str, outs: dict[str, ToolOutput],
                 route: str, reason: str) -> SignalDossier:
     sd = _d(outs.get("signal_detail", _empty()))
     cc = _d(outs.get("compare_context", _empty()))
@@ -244,17 +258,25 @@ def _draft_mock(ingredient: str, pt: str, outs: dict[str, ToolOutput],
     tl = _d(outs.get("signal_timeline", _empty()))
     lb = _d(outs.get("check_fda_label", _empty()))
     pm = outs.get("search_europepmc")
+    profile = _d(outs.get("drug_profile", _empty()))
+    comeds = _d(outs.get("comedication", _empty())).get("top_comeds", [])
+    combination = _d(outs.get("check_combination", _empty()))
 
     summary = Section(
-        body=f"{ingredient} × {pt}: 공동보고 {_show(sd.get('a'), '건')}, IC025 {_show(sd.get('ic025'))}, "
-             f"ROR {_show(sd.get('ror'))}.",
-        cited=_cites("signal_detail", sd, "a", "ic025", "ror"),
+        body=f"공동보고 {_show(sd.get('a'), '건')}, IC025 {_show(sd.get('ic025'))}, "
+             f"ROR {_show(sd.get('ror'))}, PRR {_show(sd.get('prr'))}.",
+        cited=_cites("signal_detail", sd, "a", "ic025", "ror", "prr"),
     )
+    if profile.get("kr_products"):
+        products = profile["kr_products"]
+        summary.body += " 국내 허가 제품명 예시 " + ", ".join(products) + "."
+        summary.cited += [_cite("drug_profile", "kr_products", product) for product in products]
     lead = tl.get("lead_quarters")
+    first = "first_quarter_label" if "first_quarter_label" in tl else "first_q"
     trend = Section(
-        body=f"최초 포착 {_show(tl.get('first_q'))}, 추세 {_show(tl.get('trend'))}."
-             + (f" FDA 조치보다 {lead}분기 먼저 포착(리드타임)." if lead is not None else ""),
-        cited=_cites("signal_timeline", tl, "first_q", "lead_quarters"),
+        body=f"최초 포착 {_show(tl.get(first))}, 추세 {_show(tl.get('trend'))}."
+             + (f" 리드타임(조치 분기 − 포착 분기) {lead}분기." if lead is not None else ""),
+        cited=_cites("signal_timeline", tl, first, "trend", "lead_quarters"),
     )
     comp = Section(
         body=f"이 PT 는 {_show(cc.get('n_drugs'), '개')} 성분에 보고됨. 보고건수 순위 {_show(cc.get('rank'), '위')}.",
@@ -264,18 +286,35 @@ def _draft_mock(ingredient: str, pt: str, outs: dict[str, ToolOutput],
         body=f"사망분율 {_show(cf.get('death_frac'))}, dechal {_show(cf.get('dechal_frac'))} (집계; 개별 인과 아님).",
         cited=_cites("case_features", cf, "death_frac", "dechal_frac"),
     )
-    known_cites = []
-    if lb:
-        known_cites.append(_cite("check_fda_label", "on_label", lb.get("on_label")))
-    if pm and pm.status == "success":
-        for h in _d(pm).get("hits", []):
-            known_cites.append(_cite("search_europepmc", "pmid", h["pmid"]))
-    known = Section(
-        body=("라벨 등재됨." if lb.get("on_label") else "라벨 미등재 — 신규 후보.") if lb
-             else "외부 조회 생략(약한 신호 또는 조건 미달).",
-        cited=known_cites,
-    )
+    if comeds:
+        co = comeds[0]
+        case.body += f" 최다 동시 보고 성분은 {co['ingredient']}이다."
+        if co.get("co_count") is not None:
+            case.body += f" 함께 보고된 건수는 {co['co_count']}건이다."
+        case.cited += _cites("comedication", co, "ingredient", "co_count")
+    if combination.get("matches"):
+        matches = combination["matches"]
+        case.body += " RxNorm에서 확인한 복합제 포함 성분은 " + ", ".join(m["ingredient"] for m in matches) + "."
+        case.cited += [_cite("check_combination", "matches.ingredient", m["ingredient"]) for m in matches]
 
+    on_label = lb.get("on_label")
+    if on_label is True:
+        label_text = ("조회한 라벨 경고란에서 해당 용어 확인."
+                      if lb.get("matched_section", "adverse_reactions") != "adverse_reactions"
+                      else "조회한 라벨 이상반응란에서 해당 용어 확인.")
+    elif on_label is False:
+        label_text = "조회한 라벨의 대상 항목에서 해당 용어를 찾지 못함."
+    else:
+        label_text = "라벨 등재 여부 자료 부족." if "check_fda_label" in outs else "외부 조회 생략."
+    known = Section(body=label_text, cited=_cites("check_fda_label", lb, "on_label", "matched_section"))
+    if pm and pm.status == "success":
+        hits = _d(pm).get("hits", [])
+        if hits:
+            known.body += " 문헌 검색 결과 PMID " + ", ".join(str(h["pmid"]) for h in hits) + "."
+            known.cited += [_cite("search_europepmc", "pmid", h["pmid"]) for h in hits]
+
+    if route == "WEAK":
+        trend = comp = case = Section(body="약한 신호로 추가 조사 생략.")
     verdict, vreason = _decide(route, sd, lb)
     assessment = Section(body=vreason, cited=[])
 
@@ -287,13 +326,17 @@ def _draft_mock(ingredient: str, pt: str, outs: dict[str, ToolOutput],
     )
 
 
+# 기존 mock 평가 스크립트와 테스트의 작성기 이름.
+_draft_mock = draft_from_evidence
+
+
 def _decide(route: str, sd: dict, lb: dict):
     if route == "WEAK":
         return "weak_signal", "게이트 미달 — 약한 신호로 분류, 추가 조사 보류."
     if lb and lb.get("on_label") is False:
         return "further_review", "통계적으로 두드러지고 라벨 미등재 — 신규 후보로 추가 검토 제안."
-    if lb and lb.get("on_label"):
-        return "likely_known", "라벨에 이미 등재된 기존 인지 이상반응."
+    if lb.get("on_label") is True and lb.get("matched_section", "adverse_reactions") == "adverse_reactions":
+        return "likely_known", "조회한 라벨 이상반응란에 해당 용어가 있어 기존 인지 가능성 검토."
     return "further_review", "유효 신호 — 담당자 추가 검토 제안."
 
 

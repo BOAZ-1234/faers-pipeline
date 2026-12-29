@@ -12,6 +12,13 @@ services:
       - ./serving/data:/app/serving/data
     environment:
       AWS_PROFILE:              # 로컬에서만. EC2는 인스턴스 역할을 쓴다
+      FAERS_DOSSIER_MODEL:
+      ANTHROPIC_API_KEY:
+      ANTHROPIC_AUTH_TOKEN:
+      ANTHROPIC_BASE_URL:
+      LANGFUSE_PUBLIC_KEY:
+      LANGFUSE_SECRET_KEY:
+      LANGFUSE_BASE_URL:
       AWS_DEFAULT_REGION: ap-northeast-2
     restart: unless-stopped
 

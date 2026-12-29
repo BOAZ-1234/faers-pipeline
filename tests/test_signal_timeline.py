@@ -120,3 +120,23 @@ def test_trend_uses_deltas_not_the_cumulative_value_itself(client):
     out = signal_timeline("drugD", "Vomiting", client)
     assert out.status == "success"
     assert out.data["trend"] == "decreasing"
+
+
+def test_dossier_returns_the_served_timeline_and_verified_lead(client, monkeypatch):
+    from agent.schemas.tool_output import no_data
+    from serving import dossier
+
+    monkeypatch.delenv("FAERS_DOSSIER_MODEL", raising=False)
+    monkeypatch.setattr(dossier, "check_fda_label", lambda *_: no_data("check_fda_label", "no label"))
+    monkeypatch.setattr(dossier, "search_europepmc", lambda *_: no_data("search_europepmc", "no matches"))
+    target = {"ingredient": "drugA", "pt": "Nausea"}
+
+    response = client.post("/dossier", json=target)
+
+    assert response.status_code == 200
+    result = response.json()
+    timeline = client.get("/timeline/pair", params=target).json()
+    assert result["timeline"] == timeline
+    assert {"tool": "signal_timeline", "field": "lead_quarters", "value": "3"} in (
+        result["report"]["temporal_trend"]["cited"]
+    )

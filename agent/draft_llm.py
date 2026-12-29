@@ -31,6 +31,8 @@ _SYSTEM = """\
   cited 에 없는 숫자가 body 에 있으면 검증에서 탈락한다. verdict_reason 에는 숫자를 쓰지 마라.
 - '해석 주의사항'(caveats)에 적힌 범위·분모 제약을 어기는 해석을 하지 마라(예: 성분 전체 집계를
   이 PT 쌍의 값처럼 쓰지 말 것). 관련 섹션 body 에 그 제약을 함께 적는다.
+- 라벨 등재 여부가 null이면 확인 불가로 쓴다. 경고란의 일치는 이상반응란 등재와 구분한다.
+- 병용약 근거는 도구 키의 성분을 확인하고 대상 성분의 근거와 구분한다.
 - 근거가 없는 항목은 body 에 "자료 부족"이라고 쓰고 cited 는 비운다.
 - FAERS 는 발생률·인과 확정 자료가 아니다. 통계적 신호를 인과로 단정하지 마라.
 - verdict 는 제안일 뿐이며 최종 판정은 담당자가 한다.
@@ -56,8 +58,9 @@ def _extract(resp) -> SignalDossier:
     return SignalDossier.model_validate_json(text[i:j + 1])
 
 
-def make_llm_draft(model: str, effort: str = "medium") -> Callable:
-    client = anthropic.Anthropic()
+def make_llm_draft(model: str, effort: str = "medium", *, timeout: Optional[float] = None) -> Callable:
+    options = {"timeout": timeout, "max_retries": 0} if timeout is not None else {}
+    client = anthropic.Anthropic(**options)
 
     def draft(ingredient: str, pt: str, outs: dict[str, ToolOutput],
               route: str, reason: str, feedback: Optional[list[str]] = None) -> SignalDossier:
