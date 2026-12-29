@@ -313,3 +313,58 @@ def test_review5_zero_value_is_cited_not_dropped():
     assert {c.field for c in d.comparison_context.cited} == {"n_drugs", "rank"}
     assert "lead_quarters" in {c.field for c in d.temporal_trend.cited}
     assert verify(d, outs) == []
+
+
+def test_named_timeline_citations_verify_only_the_referenced_quarter():
+    from agent.evaluation.verify_citations import build_allowed, check_section
+    from agent.schemas.tool_output import ToolOutput
+
+    allowed = build_allowed({"signal_timeline": ToolOutput(
+        tool="signal_timeline", status="success",
+        data={"series": [
+            {"quarter_label": "2012Q4", "a": 19.0, "ic025": 4.5},
+            {"quarter_label": "2014Q4", "a": 789.0, "ic025": 9.5},
+        ]},
+    )})
+    section = Section(
+        body="2012Q4에 19건, 2014Q4에 789건으로 2012~2014년 사이 증가했다.",
+        cited=[
+            Citation(tool="signal_timeline", field="series[2012Q4].a", value="19.0"),
+            Citation(tool="signal_timeline", field="series[2014Q4].a", value="789"),
+        ],
+    )
+    assert check_section("temporal_trend", section, allowed) == []
+
+    section.cited[1].field = "series[1].a"
+    assert check_section("temporal_trend", section, allowed) == []
+
+    section.body = section.body.replace("2012Q4에", "2012Q3에")
+    assert any("2012Q3" in v for v in check_section("temporal_trend", section, allowed))
+
+    section.cited[0].value = "789"
+    assert any("series[2012Q4].a" in v for v in check_section("temporal_trend", section, allowed))
+
+
+def test_named_comedication_citations_verify_only_the_referenced_ingredient():
+    from agent.evaluation.verify_citations import build_allowed, check_section
+    from agent.schemas.tool_output import ToolOutput
+
+    allowed = build_allowed({"comedication": ToolOutput(
+        tool="comedication", status="success",
+        data={"top_comeds": [
+            {"ingredient": "gadopentetate dimeglumine", "co_count": 337, "has_signal": True},
+            {"ingredient": "prednisone", "co_count": 10, "has_signal": False},
+        ]},
+    )})
+    section = Section(
+        body="gadopentetate dimeglumine과 함께 보고된 건수는 337건이며 prednisone은 신호 기준에 미달했다.",
+        cited=[
+            Citation(tool="comedication", field="top_comeds[gadopentetate dimeglumine].co_count", value="337"),
+            Citation(tool="comedication", field="top_comeds[prednisone].has_signal", value="false"),
+        ],
+    )
+    assert check_section("case_characteristics", section, allowed) == []
+
+    section.cited[1].value = "true"
+    assert any("top_comeds[prednisone].has_signal" in v
+               for v in check_section("case_characteristics", section, allowed))

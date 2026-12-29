@@ -165,7 +165,7 @@ python serving/build_case_list.py --db contracts/dbt/dev.duckdb           # 전�
 `canonical()`로 소문자 정규화돼 있어 panel의 MedDRA 원표기와 대소문자가 다를 수 있다 — join은 대소문자
 무시(`lower()`)로 한다(그렇지 않으면 리드타임이 항상 null로 나오는 버그가 된다 — `scripts/check_signal_timeline.py`가 이 회귀를 잡는다).
 
-**주의**: `panel_all.parquet`은 분기별이 아니라 **연 1회(매년 Q1) 체크포인트**라 `first_q`·`lead_quarters`는
+**주의**: `panel_all.parquet`은 분기별이 아니라 **연 1회(현재 패널은 매년 Q4) 체크포인트**라 `first_q`·`lead_quarters`는
 최대 3분기 오차를 가질 수 있다. D단계 v2 백테스트(`scripts/finish_pit.py`, 11/24 — 양성 651개 중 176개
 27.0% 조치 이전 탐지, 중앙값 14분기)는 분기별로 직접 재집계한 더 정확한 수치이니, 공식 리드타임 통계는
 그쪽을 인용할 것 — 여기 엔드포인트는 "이 쌍의 추이를 대화형으로 바로 보여주는" 용도다.
