@@ -146,6 +146,10 @@ svg{display:block}
 .desc .hl{color:var(--accent);font-weight:500}
 .desc ul{margin:4px 0 12px;padding-left:18px;color:var(--ink-2)}
 .desc li{margin:3px 0}
+.dossier-section{margin:16px 0}
+.dossier-section h3{font-size:14px;margin:0 0 5px}
+.dossier-section p{white-space:pre-line}
+.dossier-section details,.dossier-evidence{font-size:12px;color:var(--ink-3);overflow-wrap:anywhere}
 .desc .fine{font-size:12px;color:var(--ink-3);border-top:1px solid var(--line);padding-top:12px;margin-top:4px}
 .sec-t{font-size:12px;font-weight:600;color:var(--ink-3);margin:26px 0 10px;letter-spacing:.2px}
 .act{display:flex;gap:10px;padding:7px 0;font-size:12.5px;color:var(--ink-2);align-items:flex-start}
@@ -253,8 +257,8 @@ svg{display:block}
             <div class="meta-item"><span class="mk">Assignee</span><span class="mv" id="pAsgV"></span></div>
             <div class="meta-item"><span class="mk">Labels</span><span class="mv" id="pLabV"></span></div>
           </div>
-          <div class="desc" id="dDesc"></div>
-          <div class="sec-t">분기별 보고 추이 · PIT</div>
+          <div class="desc" id="dDesc" aria-live="polite"></div>
+          <div class="sec-t">체크포인트별 보고 추이 · PIT</div>
           <div class="sig-trend" id="dTrend"></div>
           <div class="sec-t">신고 사례 (개별)</div>
           <div id="dCases"></div>
@@ -337,7 +341,7 @@ function rowToSig(r,i){
     ic025:fmt(r.ic025), a:(r.a==null?'—':String(r.a)), sps:fmt(r.score_c2,3),
     death:(r.death_frac==null?'—':Math.round(r.death_frac*100)+'%'),
     leadF:'—', label:'미연결', labelNew:false,
-    raw:r, loaded:false, desc:null, act:null
+    raw:r, act:null
   };
 }
 let VIEW='top', NONAE=false;
@@ -392,24 +396,6 @@ async function doSearch(q){
     info.textContent=via+' · '+shown+extra;
     renderList();
   }catch(e){ info.textContent='검색 실패 (API 미기동?)'; }
-}
-function fillDetailReal(s,p){
-  s.ic025=fmt(p.ic025); s.a=(p.a==null?'—':String(p.a)); s.sps=fmt(p.score_c2,3);
-  s.death=(p.death_frac==null?'—':Math.round(p.death_frac*100)+'%');
-  s.desc=[
-    ['p',s.raw.ingredient+' × <span class="hl">'+s.raw.pt+'</span> 신호. IC025 '+fmt(p.ic025)
-       +', 공출현 '+(p.a==null?'—':p.a)+'건, ROR '+fmt(p.ror,1)+', PRR '+fmt(p.prr,1)+'.'],
-    ['p','분기별 추이·리드타임(FDA 대비 선행)·FDA 라벨 등재 여부·문헌 근거는 아직 '
-       +'<span class="hl">미연결</span>(W2~). 연결되면 이 영역에 표시된다.'],
-    ['fine','통계적 신호 ≠ 인과관계 확정. 모든 수치는 도구(/pair) 반환값 인용. '
-       +'verify_citations 코드 검증은 W4.']
-  ];
-  s.act=[
-    ['bot','Agent','ran <code>search_signals</code> — '+s.id+' (신호 우선순위 SPS 순)','now'],
-    ['bot','Agent','ran <code>signal_detail</code> — IC025 '+fmt(p.ic025)+' · a='+(p.a==null?'—':p.a),'now'],
-    ['bot','Agent','<code>check_fda_label</code> · <code>search_pubmed</code> — 미연결 (W2~)','now']
-  ];
-  s.loaded=true;
 }
 
 let $list;
@@ -505,31 +491,192 @@ function renderPager(total, maxPage){
   pg.querySelectorAll('button[data-p]').forEach(b=>b.addEventListener('click',()=>{ const p=+b.dataset.p; if(p>=0&&p<=last&&p!==cur) gotoPage(p); }));
 }
 
-async function openIssue(id){
-  curId=id;const s=SIG.find(x=>x.id===id);
-  // 실데이터 항목은 열 때 /pair 로 상세를 채운다
-  if(s.raw && !s.loaded){
-    try{
-      const r=await fetch(API+'/pair?ingredient='+encodeURIComponent(s.raw.ingredient)+'&pt='+encodeURIComponent(s.raw.pt));
-      if(r.ok) fillDetailReal(s, await r.json());
-    }catch(e){}
-    if(!s.loaded){
-      s.desc=[['p',s.title+' — 상세 로드 실패.'],['fine','/pair 응답 없음.']]; s.act=[]; s.loaded=true;
-    }
-  }
+let detailGeneration = 0;
+
+function openIssue(id){
+  const s=SIG.find(x=>x.id===id);
+  if(!s)return;
+  curId=id;
+  const generation=++detailGeneration;
   $('#listView').style.display='none';
   $('#detailView').hidden=false;$('#detailView').style.display='flex';
   $('#dCrumbId').textContent=s.id;
   $('#dTitle').textContent=s.title;
-  $('#dDesc').innerHTML=(s.desc||[]).map(b=>{
+  if(s.raw) loadDossier(s,generation);
+  else $('#dDesc').innerHTML=(s.desc||[]).map(b=>{
     if(b[0]==='p')return '<p>'+b[1]+'</p>';
     if(b[0]==='ul')return '<ul>'+b[1].map(li=>'<li>'+li+'</li>').join('')+'</ul>';
     if(b[0]==='fine')return '<p class="fine">'+b[1]+'</p>';return'';
   }).join('');
-  renderTrend(s);renderCases(s);
+  if(!s.raw){renderTrend(s);renderCases(s);}
   renderActivity(s);renderProps(s);
   renderGraph(s);
   $('#detailView').querySelector('.i-main').scrollTop=0;
+}
+
+const dossierSections = {
+  signal_summary:'신호 요약', temporal_trend:'시간 추이',
+  comparison_context:'비교·계열 맥락', case_characteristics:'신고 사례 특성',
+  known_and_literature:'기존 인지 여부·문헌', assessment:'종합 평가'
+};
+const verdictLabels = {
+  further_review:'추가 검토', likely_known:'기존 인지 가능성',
+  weak_signal:'약한 신호', insufficient_evidence:'평가 보류'
+};
+const disclaimer = 'FAERS 자발보고는 발생률·인과관계 확정 자료가 아니다. 최종 판정·조치는 담당자가 내린다.';
+
+function appendText(parent, tag, value, cls){
+  const el=document.createElement(tag);
+  el.textContent=value;
+  if(cls)el.className=cls;
+  parent.append(el);
+  return el;
+}
+
+function appendSource(parent, source){
+  const match=source.type==='europepmc' && /^PMID:(\d+)$/.exec(source.ref);
+  if(match){
+    const link=appendText(parent,'a',source.ref);
+    link.href='https://europepmc.org/article/MED/'+match[1];
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+  }else appendText(parent,'span',source.ref);
+}
+
+function renderDossier(payload){
+  const el=$('#dDesc'), report=payload.report;
+  el.replaceChildren();
+  appendText(el,'p',report.disclaimer,'fine');
+  appendText(el,'h2','안전성 신호 보고서');
+  if(payload.writer==='template_fallback') appendText(el,'p','모델 응답을 사용할 수 없어 조회 근거로 작성했습니다.');
+  for(const [key,label] of Object.entries(dossierSections)){
+    const data=report[key];
+    const section=appendText(el,'section','','dossier-section');
+    appendText(section,'h3',label);
+    appendText(section,'p',data.body);
+    if(data.cited.length){
+      const refs=appendText(section,'details','');
+      appendText(refs,'summary','인용 근거');
+      const list=appendText(refs,'ul','');
+      for(const c of data.cited) appendText(list,'li',c.tool+' · '+c.field+' = '+c.value);
+    }
+  }
+  appendText(el,'h3','판정 제안 · '+verdictLabels[report.verdict]);
+  if(report.verdict_reason!==report.assessment.body) appendText(el,'p',report.verdict_reason);
+  const sources=appendText(el,'details','','dossier-evidence');
+  appendText(sources,'summary','조회 출처 및 한계');
+  const list=appendText(sources,'ul','');
+  for(const [name,evidence] of Object.entries(payload.evidence)){
+    const row=appendText(list,'li',name+(evidence.status==='error'?' · 조회 실패':evidence.status==='no_data'?' · 자료 부족':''));
+    for(const source of evidence.sources){
+      row.append(' · ');
+      appendSource(row,source);
+    }
+    for(const caveat of evidence.caveats) appendText(row,'div',caveat);
+  }
+}
+
+async function loadDossier(s,generation){
+  const el=$('#dDesc');
+  el.replaceChildren();
+  appendText(el,'p',disclaimer,'fine');
+  appendText(el,'p','안전성 신호 보고서를 작성하는 중입니다.');
+  $('#dTrend').textContent='조회 중…';
+  $('#dCases').textContent='조회 대기 중…';
+  const {ingredient,pt}=s.raw;
+  try{
+    s.dossierRequest ||= fetch(API+'/dossier',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ingredient,pt})
+    }).then(r=>{
+      if(!r.ok)throw new Error('Dossier request failed');
+      return r.json();
+    });
+    const payload=await s.dossierRequest;
+    if(generation!==detailGeneration)return;
+    renderDossier(payload);
+    renderLiveTrend(payload.timeline);
+    if(payload.route==='INVESTIGATE') loadLiveCases(s,generation);
+    else $('#dCases').textContent='추가 조사 생략';
+  }catch(e){
+    s.dossierRequest=null;
+    if(generation!==detailGeneration)return;
+    el.replaceChildren();
+    appendText(el,'p',disclaimer,'fine');
+    appendText(el,'p','보고서를 불러오지 못했습니다.');
+    const retry=appendText(el,'button','다시 시도');
+    retry.type='button';
+    retry.addEventListener('click',()=>loadDossier(s,generation));
+    $('#dTrend').textContent=$('#dCases').textContent='자료 부족';
+  }
+}
+
+function renderLiveTrend(data){
+  const el=$('#dTrend');
+  el.replaceChildren();
+  if(!data?.series.length){
+    appendText(el,'p','자료 부족');
+    return;
+  }
+  const points=data.series;
+  const last=points[points.length-1];
+  appendText(el,'p',last.quarter_label+' 누적 '+last.a+'건'
+      +(data.first_quarter_label?' · 최초 포착 '+data.first_quarter_label:'')
+      +(data.lead_quarters!=null?' · 리드타임 '+data.lead_quarters+'분기':''));
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 560 128');
+  svg.setAttribute('role','img');
+  svg.setAttribute('aria-label','체크포인트별 누적 공동보고 건수');
+  const line=document.createElementNS(svg.namespaceURI,'polyline');
+  const maxA=Math.max(1,...points.map(p=>p.a));
+  const span=Math.max(1,last.q-points[0].q);
+  const x=p=>8+544*(p.q-points[0].q)/span;
+  const y=p=>120-112*p.a/maxA;
+  line.setAttribute('points',points.map(p=>x(p)+','+y(p)).join(' '));
+  line.setAttribute('fill','none');
+  line.setAttribute('stroke','var(--accent)');
+  line.setAttribute('stroke-width','2');
+  svg.append(line);
+  for(const p of points){
+    const dot=document.createElementNS(svg.namespaceURI,'circle');
+    dot.setAttribute('cx',x(p));
+    dot.setAttribute('cy',y(p));
+    dot.setAttribute('r','2.5');
+    dot.setAttribute('fill','var(--accent)');
+    const title=document.createElementNS(svg.namespaceURI,'title');
+    title.textContent=p.quarter_label+' · 누적 '+p.a+'건';
+    dot.append(title);
+    svg.append(dot);
+  }
+  el.append(svg);
+  appendText(el,'p',points[0].quarter_label+' ~ '+last.quarter_label
+    +' · 연간 체크포인트 기준. 최초 포착·리드타임은 최대 3분기 차이가 날 수 있습니다.');
+}
+
+async function loadLiveCases(s,generation){
+  const el=$('#dCases');
+  el.textContent='신고 사례를 불러오는 중입니다.';
+  const params=new URLSearchParams({ingredient:s.raw.ingredient,pt:s.raw.pt,limit:10});
+  try{
+    const response=await fetch(API+'/cases?'+params);
+    if(!response.ok)throw new Error('Cases request failed');
+    const data=await response.json();
+    if(generation!==detailGeneration)return;
+    el.replaceChildren();
+    const table=appendText(el,'table','','ctbl');
+    const headers=appendText(appendText(table,'thead',''),'tr','');
+    for(const name of ['Case ID','분기','나이','성별','보고국','역할','병용약'])appendText(headers,'th',name);
+    const body=appendText(table,'tbody','');
+    for(const c of data.cases){
+      const row=appendText(body,'tr','');
+      for(const value of [c.caseid,c.event_q,c.age,c.sex,c.country,c.role,c.comeds.join(', ')]){
+        appendText(row,'td',value==null||value===''?'—':value);
+      }
+    }
+    appendText(el,'p','최근 접수 '+data.cases.length+' / 전체 '+data.total_cases+'건','cfoot');
+  }catch(e){
+    if(generation===detailGeneration)el.textContent='자료 부족 · 신고 사례를 조회할 수 없습니다.';
+  }
 }
 
 /* ===== Knowledge Graph 패널 — 신호별 ego-graph ============================
@@ -693,6 +840,7 @@ function renderCases(s){
     +'<div class="cfoot">표시 '+show+' / 전체 '+(s.a||'—')+'건 · <b>프론트 데모용 더미</b> — 실제론 <code>case_list</code>가 bronze DEMO·DRUG·REAC에서 조회.<br>※ OUTC 미적재 → 결과·중대성 컬럼은 아직 없음(나이·성별·국가·분기·역할·병용약까지).</div>';
 }
 $('#back').addEventListener('click',()=>{
+  detailGeneration++;
   $('#detailView').hidden=true;$('#detailView').style.display='none';
   $('#listView').style.display='flex';renderList();
 });

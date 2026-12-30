@@ -33,11 +33,11 @@ def _caveats(d: SignalTimeline) -> list[str]:
     elif d.lead_quarters is None:
         out.append("FDA 조치 정답(gold)에 없는 쌍 — 리드타임은 gold 양성에서만 나옴")
     if d.trend is None:
-        out.append("분기 데이터 2개 미만 — 추세 판단 불가")
-    out.append("Q 는 선형 분기 인덱스(year*4+quarter-1) — 뺄셈이 분기 수 차이")
-    out.append("패널 체크포인트가 분기별이 아니라 연 1회(매년 Q1) — first_q·lead_quarters 는 최대 3분기 오차")
+        out.append("체크포인트가 부족하여 추세 판단 불가")
+    out.append("q는 선형 분기 인덱스 — 보고서에서는 quarter_label로 시점을 표시")
+    out.append("패널은 연 단위 체크포인트 — 최초 포착 시점과 리드타임은 패널 해상도에 따른 근사치")
     out.append("series[].a 는 그 체크포인트까지의 누적 건수 — trend 는 인접 체크포인트 차분(신규 건수)의 기울기")
-    out.append("caseversion 을 분기별이 아니라 전체 최신 1회로 근사 — 리드타임이 과대 추정일 수 있음")
+    out.append("caseversion을 관측 시점별 대신 전체 최신 버전으로 근사 — 리드타임이 과대 추정일 수 있음")
     return out
 
 

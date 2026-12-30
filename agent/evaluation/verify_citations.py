@@ -12,9 +12,17 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 
-from agent.schemas.report import Section, SignalDossier
+from agent.schemas.report import Citation, Section, SignalDossier
 from agent.schemas.tool_output import ToolOutput
+
+
+_ROW_KEYS = {
+    ("signal_timeline", "series"): "quarter_label",
+    ("comedication", "top_comeds"): "ingredient",
+}
+_SERIES_ROW = re.compile(r"^(series\[[^\]]+\])\.")
 
 
 def _values_of(out: ToolOutput) -> dict[str, set[str]]:
@@ -27,7 +35,8 @@ def _values_of(out: ToolOutput) -> dict[str, set[str]]:
     allowed: dict[str, set[str]] = {}
     if out.status == "success" and out.data:
         for k, v in out.data.items():
-            _index(v, top=k, path=k, loose=k, leaf=k, allowed=allowed)
+            _index(v, top=k, path=k, loose=k, leaf=k, allowed=allowed,
+                   row_key=_ROW_KEYS.get((out.tool, k)))
     # sources 의 ref 도 인용 가능(PMID, effective_time 등)
     src_vals = {_norm(s.ref) for s in out.sources}
     for s in out.sources:
@@ -39,13 +48,17 @@ def _values_of(out: ToolOutput) -> dict[str, set[str]]:
 
 
 def _index(v, *, top: str, path: str, loose: str, leaf: str,
-           allowed: dict[str, set[str]]) -> None:
+           allowed: dict[str, set[str]], row_key: str | None = None) -> None:
     if isinstance(v, dict):
         for k, x in v.items():
             _index(x, top=top, path=f"{path}.{k}", loose=f"{loose}.{k}", leaf=k, allowed=allowed)
     elif isinstance(v, (list, tuple)):
-        for i, x in enumerate(v):
+        labels = [x.get(row_key) if row_key and isinstance(x, dict) else None for x in v]
+        counts = Counter(label for label in labels if isinstance(label, str) and label)
+        for i, (x, label) in enumerate(zip(v, labels)):
             _index(x, top=top, path=f"{path}[{i}]", loose=loose, leaf=leaf, allowed=allowed)
+            if isinstance(label, str) and counts[label] == 1:
+                _index(x, top=top, path=f"{path}[{label}]", loose=loose, leaf=leaf, allowed=allowed)
     else:
         # None 은 "null" 로 인용 가능(값이 비어 있다는 사실 자체가 툴 출력에 있음)
         n = "null" if v is None else _norm(v)
@@ -79,8 +92,8 @@ def _norm(v) -> str:
     return str(v).strip()
 
 
-# 본문 속 숫자 토큰. 영문자·숫자·밑줄에 붙은 숫자(IC025, 2006Q1, v6)는 식별자로 보고 제외한다.
-_NUM = re.compile(r"(?<![A-Za-z0-9_.])[-−]?\d+(?:[.,]\d+)*(?![A-Za-z0-9_])")
+# 분기 표기는 수치 근거로 검증한다. 지표명·식별자(IC025, v6)에 붙은 숫자는 제외한다.
+_NUM = re.compile(r"(?<![A-Za-z0-9_.])(?:\d{4}Q[1-4]|[-−]?\d+(?:[.,]\d+)*)(?![A-Za-z0-9_])")
 
 
 # 인용 없이 써도 되는 숫자 — **비교 문맥의 판정 기준값만** 허용한다("IC025가 0을 넘는", "a ≥ 3").
@@ -114,8 +127,8 @@ def uncited_numbers(text: str, cited: set[str]) -> list[str]:
                    if n not in cited and not _is_threshold(text, n, a, b)})
 
 
-def _cited_numbers(cited) -> set[str]:
-    """인용 값에서 나올 수 있는 숫자 표기 — 값 자체 + 문자열 값 안의 숫자(2006Q1 → 2006, 1)."""
+def _cited_numbers(cited: list[Citation]) -> set[str]:
+    """인용 값에서 근거로 쓸 수 있는 숫자 표기와 분기."""
     out = set()
     for c in cited:
         out.add(_norm(c.value))
@@ -127,17 +140,28 @@ def _cited_numbers(cited) -> set[str]:
 def check_section(name: str, sec: Section, allowed: dict[str, dict[str, set[str]]]) -> list[str]:
     """섹션 하나 검증. ① 인용 값이 툴 출력에 실재 ② 본문 숫자가 전부 그 섹션 인용에 있음."""
     v: list[str] = []
+    valid: list[Citation] = []
+    referenced_quarters = set()
     for c in sec.cited:
         tool_vals = allowed.get(c.tool)
         if tool_vals is None:
             v.append(f"[{c.tool}] 출력 자체가 없음 — 인용 {c.field}={c.value}")
             continue
         want = _norm(c.value)
-        if want in tool_vals.get(c.field, set()) or want in tool_vals.get("__sources__", set()):
-            continue
-        v.append(f"[{c.tool}.{c.field}] 보고서 값 '{c.value}' 가 툴 출력에 없음")
+        if want in tool_vals.get(c.field, set()):
+            valid.append(c)
+            row = _SERIES_ROW.match(c.field) if c.tool == "signal_timeline" else None
+            if row:
+                # 시계열 행의 값이 검증됐으면 해당 행의 라벨로 분기와 연도도 확인한다.
+                for label in tool_vals.get(f"{row.group(1)}.quarter_label", ()):
+                    referenced_quarters.update((label, label[:4]))
+        elif want in tool_vals.get("__sources__", set()):
+            valid.append(c)
+        else:
+            v.append(f"[{c.tool}.{c.field}] 보고서 값 '{c.value}' 가 툴 출력에 없음")
     # 인용 없이 본문에만 쓴 숫자 = 근거 없는 주장 (인용은 맞게 달고 본문에 다른 값을 쓴 경우 포함)
-    for n in uncited_numbers(sec.body, _cited_numbers(sec.cited)):
+    cited_numbers = _cited_numbers(valid) | referenced_quarters
+    for n in uncited_numbers(sec.body, cited_numbers):
         v.append(f"[{name}] 본문 수치 '{n}' 에 대응하는 인용이 없음")
     return v
 

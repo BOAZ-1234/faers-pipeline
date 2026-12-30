@@ -14,6 +14,17 @@ DuckDB를 인메모리로 상주시키면:
 
 Trino는 "여러 소스 페더레이션 + TB급 애드혹 분석" 레이어로 분리하는 게 맞다.
 
+## 신호 검토 보고서
+
+대시보드에서 신호를 열면 `POST /dossier`가 성분과 PT를 받아 평가생략·약한 신호·유효 신호로 분기한다.
+유효 신호는 내부 조회와 필요한 외부 조회를 거쳐 6개 항목, 인용, 판정 제안으로 표시된다.
+개별 신고는 별도로 `/cases`에서 조회한다.
+
+Claude 보고서를 쓰려면 서버 환경에 `FAERS_DOSSIER_MODEL`(예: 팀에서 쓰는 `claude-sonnet-5-5`)과
+`ANTHROPIC_API_KEY` 또는 `ANTHROPIC_AUTH_TOKEN`을 설정한다. 팀 게이트웨이 사용 시 `ANTHROPIC_BASE_URL`도 설정한다.
+모델을 지정하지 않거나 모델 응답을 사용할 수 없을 때는 같은 조회 근거로 템플릿 보고서를 작성한다.
+Langfuse 추적에는 `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`와 필요한 경우 `LANGFUSE_BASE_URL`을 설정한다.
+
 ## 실행 (재현)
 
 런타임 데이터는 **S3(원본) → `serving/data/`(로컬 캐시, git 제외)**로 내려받아 읽는다.
@@ -154,7 +165,7 @@ python serving/build_case_list.py --db contracts/dbt/dev.duckdb           # 전�
 `canonical()`로 소문자 정규화돼 있어 panel의 MedDRA 원표기와 대소문자가 다를 수 있다 — join은 대소문자
 무시(`lower()`)로 한다(그렇지 않으면 리드타임이 항상 null로 나오는 버그가 된다 — `scripts/check_signal_timeline.py`가 이 회귀를 잡는다).
 
-**주의**: `panel_all.parquet`은 분기별이 아니라 **연 1회(매년 Q1) 체크포인트**라 `first_q`·`lead_quarters`는
+**주의**: `panel_all.parquet`은 분기별이 아니라 **연 1회(현재 패널은 매년 Q4) 체크포인트**라 `first_q`·`lead_quarters`는
 최대 3분기 오차를 가질 수 있다. D단계 v2 백테스트(`scripts/finish_pit.py`, 11/24 — 양성 651개 중 176개
 27.0% 조치 이전 탐지, 중앙값 14분기)는 분기별로 직접 재집계한 더 정확한 수치이니, 공식 리드타임 통계는
 그쪽을 인용할 것 — 여기 엔드포인트는 "이 쌍의 추이를 대화형으로 바로 보여주는" 용도다.
