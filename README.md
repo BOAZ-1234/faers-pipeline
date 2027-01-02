@@ -22,16 +22,9 @@ FDA의 FAERS 자발보고에서 같은 약물이 제품명, 성분명, 여러 �
 
 ## 데이터 파이프라인
 
-```mermaid
-flowchart LR
-    FDA["FDA 분기별 신고"] --> A["A · 원본 적재"]
-    A --> C["C · 약물명 표준화"]
-    C --> B["B · 성분 × 반응 집계"]
-    B --> D["D · 채점과 백테스트"]
-    D --> S3["S3 · 서빙 산출물"]
-    S3 --> API["DuckDB + FastAPI"]
-    API --> UI["신호 검토 대시보드"]
-```
+![FAERS 시스템 아키텍처. 상단은 FDA 분기 신고를 EC2의 Airflow가 처리해 S3에 발행하는 배치 흐름. 하단은 DuckDB와 FastAPI가 데이터를 서빙하고 LangGraph가 외부 근거와 Claude 초안을 연결해 인용을 검증하는 흐름.](docs/assets/faers-architecture.png)
+
+[확대 이미지](docs/assets/faers-architecture.png) · [편집용 SVG](docs/assets/faers-architecture.svg)
 
 | 단계 | 처리 | 코드 |
 | --- | --- | --- |
