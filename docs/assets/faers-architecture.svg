@@ -1,0 +1,186 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="874" viewBox="0 0 1500 874" role="img" aria-labelledby="title desc">
+  <title id="title">FAERS Pipeline 시스템 아키텍처</title>
+  <desc id="desc">FDA 분기 파일을 EC2의 Airflow가 적재, 표준화, 집계, 채점하고 S3에 발행한다. FastAPI는 로컬 캐시를 DuckDB로 조회하고 LangGraph는 근거를 수집해 Claude 초안의 인용을 검증한 뒤 대시보드에 반환한다.</desc>
+  <defs>
+    <marker id="data" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="m0 0 10 5L0 10z" fill="#0f766e"/>
+    </marker>
+    <marker id="control" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="m0 0 10 5L0 10z" fill="#7c3aed"/>
+    </marker>
+    <marker id="query" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="m0 0 10 5L0 10z" fill="#1d4ed8"/>
+    </marker>
+    <marker id="sub" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="m0 0 10 5L0 10z" fill="#64748b"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; fill: #17283f; }
+      .title { font-size: 42px; font-weight: 750; letter-spacing: -1px; }
+      .subtitle { font-size: 19px; fill: #465c73; }
+      .zone { font-size: 20px; font-weight: 730; }
+      .zone-caption { font-size: 14px; fill: #52677b; }
+      .card { fill: #fff; stroke: #d3dfe9; stroke-width: 1.5; }
+      .heading { font-size: 21px; font-weight: 720; }
+      .body { font-size: 15.5px; fill: #455a70; }
+      .small { font-size: 13.5px; fill: #52677b; }
+      .micro { font-size: 13px; font-weight: 650; }
+      .stage { font-size: 16px; font-weight: 700; }
+      .chip { fill: #eff8f7; stroke: #cee5e1; }
+      .icon { fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+      .data { fill: none; stroke: #0f766e; stroke-width: 2.4; marker-end: url(#data); }
+      .control { fill: none; stroke: #7c3aed; stroke-width: 2.2; stroke-dasharray: 6 5; marker-end: url(#control); }
+      .query { fill: none; stroke: #1d4ed8; stroke-width: 2.3; marker-end: url(#query); }
+      .trace { fill: none; stroke: #64748b; stroke-width: 2; stroke-dasharray: 4 5; marker-end: url(#sub); }
+      .teal { fill: #0f766e; }
+      .blue { fill: #1d4ed8; }
+      .purple { fill: #6d28d9; }
+    </style>
+  </defs>
+
+  <rect width="1500" height="874" rx="26" fill="#fbfdff"/>
+  <path d="M0 25Q0 0 25 0h1450q25 0 25 25v7H0z" fill="#18334d"/>
+  <rect x="50" y="49" width="48" height="48" rx="13" fill="#18334d"/>
+  <path d="M60 74h6l4-9 5 16 4-10 3 3h6" fill="none" stroke="#79e1dc" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="112" y="85" class="title">FAERS Pipeline 아키텍처</text>
+  <text x="51" y="121" class="subtitle">FDA 분기 신고의 적재부터, 신호를 열었을 때 근거가 연결된 보고서가 나오기까지</text>
+
+  <line x1="1082" y1="78" x2="1109" y2="78" class="data"/>
+  <text x="1119" y="83" class="small">데이터</text>
+  <line x1="1192" y1="78" x2="1219" y2="78" class="query"/>
+  <text x="1229" y="83" class="small">서비스 요청</text>
+  <line x1="1333" y1="78" x2="1360" y2="78" class="control"/>
+  <text x="1370" y="83" class="small">배치 제어</text>
+
+  <!-- Quarterly processing and storage boundary -->
+  <rect x="291" y="153" width="1158" height="296" rx="19" fill="#f0f8f7" stroke="#a8d4cd" stroke-width="1.6"/>
+  <text x="317" y="185" class="zone">AWS · 서울 리전</text>
+  <text x="1421" y="185" class="zone-caption" text-anchor="end">ap-northeast-2</text>
+
+  <rect x="51" y="211" width="193" height="106" rx="15" class="card"/>
+  <rect x="67" y="228" width="33" height="33" rx="8" fill="#e2f5ee"/>
+  <g class="icon" color="#0f766e" transform="translate(73 234)">
+    <path d="M4 3h10l4 4v13H4z M14 3v5h4 M7 12h8 M7 15h8"/>
+  </g>
+  <text x="111" y="249" class="heading">FDA</text>
+  <text x="68" y="286" class="body">FAERS 분기 신고 파일</text>
+  <path d="M244 264H323" class="data"/>
+
+  <rect x="51" y="330" width="193" height="101" rx="15" class="card"/>
+  <rect x="67" y="345" width="33" height="33" rx="8" fill="#f0eafd"/>
+  <g class="icon" color="#6d28d9" transform="translate(73 351)">
+    <circle cx="6" cy="4" r="2.5"/><circle cx="6" cy="17" r="2.5"/><circle cx="17" cy="7" r="2.5"/>
+    <path d="M6 7v7m9-5a8 8 0 0 1-8 4"/>
+  </g>
+  <text x="110" y="367" font-size="16" font-weight="720">GitHub Actions</text>
+  <text x="68" y="404" class="body">신규 분기 확인</text>
+  <path d="M244 385H323" class="control"/>
+  <text x="281" y="374" text-anchor="middle" class="micro purple">OIDC</text>
+
+  <rect x="323" y="207" width="706" height="216" rx="15" class="card"/>
+  <rect x="345" y="225" width="35" height="35" rx="8" fill="#fff0de"/>
+  <g class="icon" color="#a64b18" transform="translate(352 232)">
+    <rect x="4" y="4" width="13" height="13" rx="2"/><path d="M8 1v3m5-3v3M8 17v3m5-3v3M1 8h3m-3 5h3m13-5h3m-3 5h3"/>
+    <rect x="8" y="8" width="5" height="5" rx=".5"/>
+  </g>
+  <text x="392" y="249" class="heading">Amazon EC2 · faers-work</text>
+  <text x="1003" y="248" text-anchor="end" class="micro teal">Apache Airflow DAG</text>
+
+  <g>
+    <rect x="345" y="276" width="146" height="65" rx="9" class="chip"/>
+    <text x="418" y="303" text-anchor="middle" class="stage">A · 원본 적재</text>
+    <text x="418" y="325" text-anchor="middle" class="small">Spark · Iceberg</text>
+    <path d="M492 309h20" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#sub)"/>
+    <rect x="515" y="276" width="146" height="65" rx="9" class="chip"/>
+    <text x="588" y="303" text-anchor="middle" class="stage">C · 이름 표준화</text>
+    <text x="588" y="325" text-anchor="middle" class="small">약물명 → 성분</text>
+    <path d="M662 309h20" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#sub)"/>
+    <rect x="685" y="276" width="146" height="65" rx="9" class="chip"/>
+    <text x="758" y="303" text-anchor="middle" class="stage">B · 공동보고 집계</text>
+    <text x="758" y="325" text-anchor="middle" class="small">dbt · IC025</text>
+    <path d="M832 309h20" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#sub)"/>
+    <rect x="855" y="276" width="148" height="65" rx="9" class="chip"/>
+    <text x="929" y="303" text-anchor="middle" class="stage">D · 신호 채점</text>
+    <text x="929" y="325" text-anchor="middle" class="small">검토 우선순위</text>
+  </g>
+  <line x1="345" y1="358" x2="1003" y2="358" stroke="#e0e8ee"/>
+  <text x="345" y="381" class="body">단계별 데이터 품질 검사 · Evidently 분포 변화 점검</text>
+  <text x="345" y="405" class="small">OIDC 역할로 EC2 시작·중지 제어 · AWS Systems Manager로 DAG 실행</text>
+
+  <rect x="1110" y="207" width="311" height="216" rx="15" class="card"/>
+  <rect x="1130" y="225" width="35" height="35" rx="8" fill="#e2f5ee"/>
+  <g class="icon" color="#0f766e" transform="translate(1137 232)">
+    <ellipse cx="10.5" cy="5" rx="8" ry="3"/><path d="M2.5 5l2 13c0 1.5 12 1.5 12 0l2-13 M5 11c3 2 8 2 11 0"/>
+  </g>
+  <text x="1177" y="249" class="heading">Amazon S3</text>
+  <text x="1131" y="284" class="stage">Iceberg 테이블</text>
+  <text x="1131" y="305" class="small">원본 적재 · 표준화 · 집계</text>
+  <line x1="1131" y1="321" x2="1400" y2="321" stroke="#e0e8ee"/>
+  <text x="1131" y="348" class="stage">서빙 스냅샷</text>
+  <text x="1131" y="371" class="small">순위표 · 타임라인 · 사례 · 병용약</text>
+  <text x="1131" y="397" class="small">버전별 산출물 · 발행 시점 매니페스트</text>
+  <path d="M1029 310h81" class="data"/>
+  <text x="1069" y="301" class="micro teal" text-anchor="middle">발행</text>
+
+  <!-- Serving runtime and external providers -->
+  <rect x="291" y="502" width="797" height="319" rx="19" fill="#eff5fd" stroke="#b9cfee" stroke-width="1.6"/>
+  <text x="317" y="535" class="zone">서빙 · 로컬 실행 / Docker</text>
+  <text x="1060" y="534" class="zone-caption" text-anchor="end">FastAPI + DuckDB</text>
+
+  <path d="M1265 423v54H534v89" class="data"/>
+  <rect x="702" y="465" width="313" height="25" rx="6" fill="#fbfdff"/>
+  <text x="858" y="483" text-anchor="middle" class="micro teal">sync_data.py · 서빙 파일을 로컬 캐시로 동기화</text>
+
+  <rect x="323" y="566" width="258" height="110" rx="14" class="card"/>
+  <rect x="342" y="583" width="34" height="34" rx="8" fill="#e0edf9"/>
+  <g class="icon" color="#295987" transform="translate(348 589)">
+    <ellipse cx="11" cy="5" rx="8" ry="3"/><path d="M3 5v12c0 4 16 4 16 0V5M3 11c0 4 16 4 16 0"/>
+  </g>
+  <text x="386" y="606" class="heading">DuckDB</text>
+  <text x="342" y="647" class="body">Parquet · CSV 로컬 캐시 조회</text>
+  <path d="M581 624h67" class="data"/>
+  <text x="615" y="613" class="micro teal" text-anchor="middle">통계</text>
+
+  <rect x="323" y="699" width="258" height="97" rx="14" class="card"/>
+  <text x="342" y="734" class="heading">검토 대시보드</text>
+  <text x="342" y="765" class="body">보고서 · 인용 · 추이 · 개별 신고</text>
+  <path d="M581 747h67" class="query"/>
+  <text x="615" y="737" class="micro blue" text-anchor="middle">클릭</text>
+
+  <rect x="51" y="699" width="193" height="97" rx="15" class="card"/>
+  <rect x="67" y="715" width="33" height="33" rx="8" fill="#e0edf9"/>
+  <g class="icon" color="#1d4ed8" transform="translate(73 721)">
+    <rect x="2" y="3" width="18" height="13" rx="2"/><path d="M8 20h6m-3-4v4M6 10l3 2 4-5"/>
+  </g>
+  <text x="111" y="737" font-size="17" font-weight="720">검토 담당자</text>
+  <text x="68" y="772" class="body">신호 선택 · 출처 확인</text>
+  <path d="M244 747h79" class="query"/>
+
+  <rect x="648" y="566" width="414" height="230" rx="14" class="card"/>
+  <text x="672" y="601" class="heading">FastAPI · 근거조사 에이전트</text>
+  <text x="672" y="631" class="small">POST /dossier · LangGraph 워크플로</text>
+  <line x1="672" y1="650" x2="1038" y2="650" stroke="#dfe9f3"/>
+  <text x="672" y="676" class="body">평가 생략 / 약한 신호 / 유효 신호로 분기</text>
+  <text x="672" y="705" class="body">내부 통계 + 조건부 외부 근거 조회</text>
+  <text x="672" y="734" class="body">보고서 초안 → 출처·수치 인용 검증</text>
+  <text x="672" y="767" class="small">위반 시 재작성 · 검증된 보고서를 화면에 반환</text>
+
+  <rect x="1157" y="549" width="292" height="99" rx="14" class="card"/>
+  <text x="1176" y="579" class="heading">외부 근거 API</text>
+  <text x="1176" y="607" class="body">openFDA · Europe PMC · RxNorm</text>
+  <text x="1176" y="630" class="small">라벨 · 문헌 · 복합제 조회</text>
+  <path d="M1062 632h53v-35h42" class="query"/>
+
+  <rect x="1157" y="666" width="292" height="82" rx="14" class="card"/>
+  <text x="1176" y="698" class="heading">Anthropic Claude</text>
+  <text x="1176" y="725" class="body">모델 설정 시 보고서 초안 작성</text>
+  <path d="M1062 705h95" class="query"/>
+
+  <rect x="1157" y="765" width="292" height="56" rx="14" fill="#f5f7fa" stroke="#d3dfe9" stroke-width="1.5"/>
+  <text x="1176" y="799" class="stage">Langfuse</text>
+  <text x="1429" y="799" class="small" text-anchor="end">선택적 실행 추적</text>
+  <path d="M1062 779h53v14h42" class="trace"/>
+
+  <line x1="51" y1="842" x2="1449" y2="842" stroke="#dce6ee"/>
+  <text x="51" y="863" class="small">분기 배치는 서빙 데이터를 갱신하고, 근거조사는 사용자가 선택한 신호 단위로 실행됩니다.</text>
+</svg>
