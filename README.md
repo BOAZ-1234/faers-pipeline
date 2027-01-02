@@ -1,20 +1,12 @@
-<h1 align="center">FAERS Pipeline</h1>
+# FAERS Pipeline
 
-<p align="center"><strong>부작용 신고에서 검토할 신호를 찾고, 근거가 연결된 보고서로 정리합니다.</strong></p>
+**부작용 신고에서 검토할 신호를 찾고, 근거가 연결된 보고서로 정리합니다.**
 
-<p align="center">BOAZ · 약물 안전성 신호 탐지 파이프라인 &amp; 근거조사 에이전트</p>
+BOAZ · 약물 안전성 신호 탐지 파이프라인 & 근거조사 에이전트
 
-<p align="center">
-  <a href="#프로젝트-한눈에-보기">프로젝트</a> ·
-  <a href="#데이터-파이프라인">파이프라인</a> ·
-  <a href="#근거조사-에이전트">근거조사</a> ·
-  <a href="#로컬-실행">로컬 실행</a> ·
-  <a href="#저장소-안내">저장소 안내</a>
-</p>
+[프로젝트](#프로젝트-한눈에-보기) · [파이프라인](#데이터-파이프라인) · [근거조사](#근거조사-에이전트) · [로컬 실행](#로컬-실행) · [저장소 안내](#저장소-안내)
 
-<p align="center">
-  <img src="docs/assets/faers-dashboard.png" width="1000" alt="실제 FAERS 대시보드의 성분별 신호 목록과 gadodiamide 신호의 근거조사 보고서">
-</p>
+![실제 FAERS 대시보드의 성분별 신호 목록과 gadodiamide 신호의 근거조사 보고서](docs/assets/faers-dashboard.png)
 
 ## 프로젝트 한눈에 보기
 
